@@ -1,0 +1,6 @@
+{
+  "name": "VEXORA TV",
+  "description": "Reproductor IPTV y buscador/verificador real de URLs M3U y M3U8 públicas y autorizadas con AndroidX Media3.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

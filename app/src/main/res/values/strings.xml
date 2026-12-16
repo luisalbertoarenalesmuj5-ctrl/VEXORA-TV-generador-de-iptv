@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">VEXORA TV</string>
+    <string name="brand_tagline">Tu TV en un solo lugar</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_live_tv">TV en Vivo</string>
+    <string name="nav_movies">Películas</string>
+    <string name="nav_series">Series</string>
+    <string name="nav_favorites">Mis Favoritos</string>
+    <string name="nav_generator">Generador IPTV</string>
+    <string name="nav_settings">Configuración</string>
+    <string name="search_title_prefix">Buscar </string>
+    <string name="search_title_highlight">IPTV</string>
+    <string name="search_title_suffix"> URL</string>
+    <string name="search_subtitle">Encuentra y verifica URLs IPTV M3U y M3U8 públicas y autorizadas en tiempo real.</string>
+    <string name="search_placeholder">País, canal, deportes, películas, series o m3u8...</string>
+    <string name="btn_search_iptv">BUSCAR IPTV</string>
+    <string name="btn_copy_url">COPIAR URL</string>
+    <string name="btn_test_iptv">PROBAR IPTV</string>
+    <string name="btn_refresh">ACTUALIZAR</string>
+    <string name="btn_info">VER INFORMACIÓN</string>
+    <string name="url_copied_snackbar">URL copiada al portapapeles</string>
+</resources>
