@@ -3,6 +3,10 @@ package com.example
 import com.example.data.model.IptvCategory
 import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
+import com.example.data.model.PlayableSourceOption
+import com.example.data.model.SeriesEpisode
+import com.example.data.model.UniversalContentType
+import com.example.data.model.UniversalSearchItem
 import com.example.data.model.VerificationStatus
 import com.example.data.model.WorldCountryEntry
 import com.example.data.network.PublicIptvDirectory
@@ -251,6 +255,83 @@ class IptvEngineUnitTest {
         assertEquals(
             "https://iptv-org.github.io/iptv/regions/amer.m3u",
             PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.TODAS, IptvContinent.AMERICAS)
+        )
+    }
+
+    @Test
+    fun vodModels_preservePageUrlAndStreamUrlPerSource() {
+        val source = PlayableSourceOption(
+            id = "src1",
+            label = "MP4 • 720p",
+            url = "https://archive.org/download/demo_film/demo_720p.mp4",
+            format = IptvFormat.MP4,
+            sourceProvider = "Internet Archive",
+            pageUrl = "https://archive.org/details/demo_film"
+        )
+        val episode = SeriesEpisode(
+            id = "ep1",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            title = "Piloto",
+            overview = "Inicio",
+            airDate = "2020-01-01",
+            runtimeMinutes = 45,
+            thumbnailUrl = null,
+            pageUrl = "https://www.tvmaze.com/episodes/12345"
+        )
+        val item = UniversalSearchItem(
+            id = "vod1",
+            title = "Demo Film",
+            subtitle = "Películas • 1968",
+            description = "Dominio público",
+            pageUrl = "https://archive.org/details/demo_film",
+            contentType = UniversalContentType.MOVIES,
+            sourceName = "Internet Archive",
+            primaryStreamUrl = source.url,
+            format = IptvFormat.MP4,
+            playableSources = listOf(source)
+        )
+
+        assertEquals("https://archive.org/details/demo_film", item.pageUrl)
+        assertEquals("https://archive.org/details/demo_film", item.playableSources.first().pageUrl)
+        assertEquals("https://archive.org/download/demo_film/demo_720p.mp4", item.primaryStreamUrl)
+        assertEquals("https://www.tvmaze.com/episodes/12345", episode.pageUrl)
+    }
+
+    @Test
+    fun globalSportsDirectory_detectsNetworksAndMapsContinentEndpoints() {
+        assertTrue(PublicIptvDirectory.isSportsQuery("espn"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("deportes"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("futbol"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("bein sports"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("nba"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("f1"))
+        assertFalse(PublicIptvDirectory.isSportsQuery("noticias"))
+        assertFalse(PublicIptvDirectory.isSportsQuery(""))
+
+        assertEquals(
+            "https://iptv-org.github.io/iptv/categories/sports.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.ALL)
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/regions/amer.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.AMERICAS)
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/regions/eur.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.EUROPE)
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/regions/asia.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.ASIA)
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/regions/afr.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.AFRICA)
+        )
+        assertEquals(
+            "https://iptv-org.github.io/iptv/regions/oce.m3u",
+            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.OCEANIA)
         )
     }
 }

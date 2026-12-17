@@ -31,16 +31,18 @@ class VodPublicApiService(
     suspend fun searchArchiveOrg(
         query: String,
         contentType: UniversalContentType,
-        limit: Int = 14
+        limit: Int = 14,
+        page: Int = 1
     ): List<UniversalSearchItem> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
+        val safePage = page.coerceAtLeast(1)
         val luceneClause = buildArchiveLuceneQuery(cleanQuery, contentType)
         val encodedQ = URLEncoder.encode(luceneClause, "UTF-8")
         val url = "https://archive.org/advancedsearch.php" +
             "?q=$encodedQ" +
             "&fl[]=identifier&fl[]=title&fl[]=description&fl[]=year&fl[]=language&fl[]=subject&fl[]=creator" +
             "&sort[]=downloads+desc" +
-            "&rows=$limit&page=1&output=json"
+            "&rows=$limit&page=$safePage&output=json"
 
         val request = Request.Builder()
             .url(url)
@@ -60,6 +62,7 @@ class VodPublicApiService(
         withContext(Dispatchers.IO) {
             val encodedId = URLEncoder.encode(identifier, "UTF-8").replace("+", "%20")
             val url = "https://archive.org/metadata/$encodedId"
+            val pageUrl = "https://archive.org/details/$encodedId"
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "VexoraTV/1.0 (Android)")
@@ -70,13 +73,14 @@ class VodPublicApiService(
                     throw IOException("Archive.org Metadata HTTP ${response.code}")
                 }
                 val source = response.body?.source() ?: return@use emptyList()
-                parseArchiveMetadataFiles(source, identifier)
+                parseArchiveMetadataFiles(source, identifier, pageUrl)
             }
         }
 
     suspend fun searchTvMazeSeries(
         query: String,
-        limit: Int = 12
+        limit: Int = 12,
+        page: Int = 1
     ): List<UniversalSearchItem> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim().ifBlank { "cosmos" }
         val encodedQ = URLEncoder.encode(cleanQuery, "UTF-8")
@@ -92,7 +96,10 @@ class VodPublicApiService(
                 throw IOException("TVMaze HTTP ${response.code}")
             }
             val source = response.body?.source() ?: return@use emptyList()
-            parseTvMazeSearchJson(source).take(limit)
+            val all = parseTvMazeSearchJson(source)
+            val safePage = page.coerceAtLeast(1)
+            val offset = (safePage - 1) * limit
+            if (offset >= all.size) emptyList() else all.drop(offset).take(limit)
         }
     }
 
@@ -132,13 +139,15 @@ class VodPublicApiService(
 
     suspend fun searchNasaVideos(
         query: String,
-        limit: Int = 6
+        limit: Int = 6,
+        page: Int = 1
     ): List<UniversalSearchItem> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
+        val safePage = page.coerceAtLeast(1)
         val encodedQ = URLEncoder.encode(cleanQuery, "UTF-8")
-        val url = "https://images-api.nasa.gov/search?q=$encodedQ&media_type=video"
+        val url = "https://images-api.nasa.gov/search?q=$encodedQ&media_type=video&page=$safePage"
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "VexoraTV/1.0 (Android)")
@@ -153,7 +162,10 @@ class VodPublicApiService(
         }
     }
 
-    suspend fun resolveNasaAssetSources(collectionUrl: String): List<PlayableSourceOption> =
+    suspend fun resolveNasaAssetSources(
+        collectionUrl: String,
+        pageUrl: String? = null
+    ): List<PlayableSourceOption> =
         withContext(Dispatchers.IO) {
             val secureUrl = collectionUrl.replace("http://", "https://")
             val request = Request.Builder()
@@ -199,6 +211,7 @@ class VodPublicApiService(
                         url = assetUrl,
                         format = fmt,
                         sourceProvider = "NASA Open Video",
+                        pageUrl = pageUrl,
                         quality = qualityLabel,
                         isLiveStream = false,
                         verificationStatus = VerificationStatus.PENDING
@@ -276,7 +289,9 @@ class VodPublicApiService(
                                             UniversalContentType.MOVIES
                                         }
                                     }
-                                    val poster = "https://archive.org/services/img/$id"
+                                    val encodedArchiveId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+                                    val archivePageUrl = "https://archive.org/details/$encodedArchiveId"
+                                    val poster = "https://archive.org/services/img/$encodedArchiveId"
                                     val cleanDesc = desc.ifBlank {
                                         listOfNotNull(creator, subjects.take(3).joinToString(", ").takeIf { it.isNotBlank() })
                                             .joinToString(" • ")
@@ -298,6 +313,7 @@ class VodPublicApiService(
                                             subtitle = subtitleParts.joinToString(" • "),
                                             description = cleanDesc,
                                             posterUrl = poster,
+                                            pageUrl = archivePageUrl,
                                             year = yearTag,
                                             language = langTag,
                                             countryName = langTag ?: "Dominio Público",
@@ -307,7 +323,7 @@ class VodPublicApiService(
                                             externalDetailId = "archive:$id",
                                             format = IptvFormat.MP4,
                                             verificationStatus = VerificationStatus.PENDING,
-                                            verificationDetail = "Toca para resolver y verificar archivos MP4/HLS"
+                                            verificationDetail = "Resolviendo URL directa MP4/HLS de la página..."
                                         )
                                     )
                                 }
@@ -329,7 +345,8 @@ class VodPublicApiService(
 
     private fun parseArchiveMetadataFiles(
         source: BufferedSource,
-        identifier: String
+        identifier: String,
+        pageUrl: String
     ): List<PlayableSourceOption> {
         val options = mutableListOf<PlayableSourceOption>()
         JsonReader.of(source).use { reader ->
@@ -390,6 +407,7 @@ class VodPublicApiService(
                                     url = downloadUrl,
                                     format = fmt,
                                     sourceProvider = "Internet Archive",
+                                    pageUrl = pageUrl,
                                     quality = qualityTag,
                                     sizeLabel = sizeMb,
                                     isLiveStream = false,
@@ -421,6 +439,7 @@ class VodPublicApiService(
             while (reader.hasNext()) {
                 var showId = ""
                 var name = ""
+                var showUrl: String? = null
                 var language: String? = null
                 var premiered: String? = null
                 var summary = ""
@@ -437,6 +456,7 @@ class VodPublicApiService(
                         while (reader.hasNext()) {
                             when (reader.nextName()) {
                                 "id" -> showId = reader.readFirstString().orEmpty()
+                                "url" -> showUrl = reader.readFirstString()?.replace("http://", "https://")
                                 "name" -> name = reader.readFirstString().orEmpty()
                                 "language" -> language = reader.readFirstString()
                                 "premiered" -> premiered = reader.readFirstString()
@@ -510,6 +530,7 @@ class VodPublicApiService(
                         networkName,
                         rating?.let { "★ $it" }
                     )
+                    val resolvedPageUrl = showUrl ?: "https://www.tvmaze.com/shows/$showId"
                     list.add(
                         UniversalSearchItem(
                             id = M3uParser.stableId("tvmaze:$showId"),
@@ -517,6 +538,7 @@ class VodPublicApiService(
                             subtitle = subtitleParts.joinToString(" • "),
                             description = summary.ifBlank { "Consulta temporadas, episodios y busca fuentes públicas compatibles para VEXORA TV." },
                             posterUrl = posterUrl,
+                            pageUrl = resolvedPageUrl,
                             year = year,
                             language = language,
                             countryName = countryName,
@@ -527,7 +549,7 @@ class VodPublicApiService(
                             externalDetailId = "tvmaze:$showId",
                             format = IptvFormat.STREAM,
                             verificationStatus = VerificationStatus.PENDING,
-                            verificationDetail = "Temporadas y episodios disponibles • Busca fuentes autorizadas"
+                            verificationDetail = "Temporadas, página y fuentes autorizadas disponibles"
                         )
                     )
                 }
@@ -593,6 +615,7 @@ class VodPublicApiService(
                 reader.beginArray()
                 while (reader.hasNext()) {
                     var epId = ""
+                    var epUrl: String? = null
                     var name = ""
                     var season = 1
                     var number = 1
@@ -605,6 +628,7 @@ class VodPublicApiService(
                     while (reader.hasNext()) {
                         when (reader.nextName()) {
                             "id" -> epId = reader.readFirstString().orEmpty()
+                            "url" -> epUrl = reader.readFirstString()?.replace("http://", "https://")
                             "name" -> name = reader.readFirstString().orEmpty()
                             "season" -> season = reader.readFirstString()?.toIntOrNull() ?: 1
                             "number" -> number = reader.readFirstString()?.toIntOrNull() ?: 1
@@ -641,7 +665,8 @@ class VodPublicApiService(
                             overview = summary.ifBlank { "Sinopsis no disponible." },
                             airDate = airdate,
                             runtimeMinutes = runtime,
-                            thumbnailUrl = thumb
+                            thumbnailUrl = thumb,
+                            pageUrl = epUrl ?: if (epId.isNotBlank()) "https://www.tvmaze.com/episodes/$epId" else null
                         )
                     )
                 }
@@ -663,6 +688,7 @@ class VodPublicApiService(
                             reader.beginArray()
                             while (reader.hasNext()) {
                                 var href = ""
+                                var nasaId = ""
                                 var title = ""
                                 var desc = ""
                                 var year: String? = null
@@ -679,6 +705,7 @@ class VodPublicApiService(
                                                     reader.beginObject()
                                                     while (reader.hasNext()) {
                                                         when (reader.nextName()) {
+                                                            "nasa_id" -> nasaId = reader.readFirstString().orEmpty()
                                                             "title" -> title = reader.readFirstString().orEmpty()
                                                             "description" -> desc = stripHtml(reader.readFirstString().orEmpty())
                                                             "date_created" -> year = reader.readFirstString()?.take(4)
@@ -719,6 +746,11 @@ class VodPublicApiService(
                                 reader.endObject()
 
                                 if (title.isNotBlank() && href.isNotBlank()) {
+                                    val nasaPageUrl = if (nasaId.isNotBlank()) {
+                                        "https://images.nasa.gov/details/${URLEncoder.encode(nasaId, "UTF-8").replace("+", "%20")}"
+                                    } else {
+                                        href.replace("http://", "https://")
+                                    }
                                     list.add(
                                         UniversalSearchItem(
                                             id = M3uParser.stableId("nasa:$href"),
@@ -726,6 +758,7 @@ class VodPublicApiService(
                                             subtitle = listOfNotNull("Documental", year, "MP4 / HLS").joinToString(" • "),
                                             description = desc.ifBlank { "Video de dominio público de la biblioteca multimedia NASA." },
                                             posterUrl = thumb,
+                                            pageUrl = nasaPageUrl,
                                             year = year,
                                             language = "English",
                                             countryName = "Dominio Público",
@@ -735,7 +768,7 @@ class VodPublicApiService(
                                             externalDetailId = "nasa:$href",
                                             format = IptvFormat.MP4,
                                             verificationStatus = VerificationStatus.PENDING,
-                                            verificationDetail = "Toca para cargar enlace MP4/HLS oficial"
+                                            verificationDetail = "Resolviendo URL directa MP4/HLS de la página..."
                                         )
                                     )
                                 }

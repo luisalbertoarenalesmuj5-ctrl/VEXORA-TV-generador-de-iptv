@@ -154,6 +154,13 @@ fun IptvResultCard(
                     text = item.countryName
                 )
 
+                val primaryTag = item.categories.firstOrNull { it.isNotBlank() }
+                if (!primaryTag.isNullOrBlank()) {
+                    MetadataPill(
+                        text = primaryTag.replaceFirstChar { c -> c.uppercase() }
+                    )
+                }
+
                 MetadataPill(
                     text = "Formato: ${item.format.badge}"
                 )

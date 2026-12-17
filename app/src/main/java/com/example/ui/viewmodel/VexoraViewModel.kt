@@ -67,6 +67,7 @@ data class ActivePlaybackItem(
     val title: String,
     val url: String,
     val subtitle: String,
+    val pageUrl: String? = null,
     val userAgent: String? = null,
     val referrer: String? = null,
     val quality: String? = null,
@@ -94,6 +95,7 @@ data class VexoraUiState(
     // Seekee-inspired Universal Search state
     val universalQuery: String = "",
     val universalFilter: UniversalContentType = UniversalContentType.ALL,
+    val universalPage: Int = 1,
     val isUniversalSearching: Boolean = false,
     val universalSearchError: String? = null,
     val universalResults: List<UniversalSearchItem> = emptyList(),
@@ -211,7 +213,8 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         currentSection = VexoraSection.SMART_SEARCH,
-                        universalFilter = UniversalContentType.MOVIES
+                        universalFilter = UniversalContentType.MOVIES,
+                        universalPage = 1
                     )
                 }
                 performUniversalSearch(forceRefresh = false)
@@ -220,7 +223,8 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         currentSection = VexoraSection.SMART_SEARCH,
-                        universalFilter = UniversalContentType.SERIES
+                        universalFilter = UniversalContentType.SERIES,
+                        universalPage = 1
                     )
                 }
                 performUniversalSearch(forceRefresh = false)
@@ -230,12 +234,26 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateUniversalQuery(query: String) {
-        _uiState.update { it.copy(universalQuery = query) }
+        _uiState.update { it.copy(universalQuery = query, universalPage = 1) }
     }
 
     fun selectUniversalFilter(filter: UniversalContentType) {
-        _uiState.update { it.copy(universalFilter = filter) }
+        _uiState.update { it.copy(universalFilter = filter, universalPage = 1) }
         performUniversalSearch(forceRefresh = false)
+    }
+
+    fun nextUniversalPage() {
+        val next = _uiState.value.universalPage + 1
+        _uiState.update { it.copy(universalPage = next) }
+        performUniversalSearch(forceRefresh = false)
+    }
+
+    fun previousUniversalPage() {
+        val current = _uiState.value.universalPage
+        if (current > 1) {
+            _uiState.update { it.copy(universalPage = current - 1) }
+            performUniversalSearch(forceRefresh = false)
+        }
     }
 
     fun performUniversalSearch(forceRefresh: Boolean = false) {
@@ -244,6 +262,7 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
         val filter = _uiState.value.universalFilter
         val continent = _uiState.value.selectedContinent
         val countryCode = _uiState.value.selectedCountry?.code
+        val page = _uiState.value.universalPage
         val favs = favorites.value.map { it.url }.toSet()
 
         universalSearchJob = viewModelScope.launch {
@@ -262,6 +281,7 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 favoriteUrls = favs,
                 continent = continent,
                 countryCode = countryCode,
+                page = page,
                 forceRefresh = forceRefresh
             )
             result.fold(
@@ -273,9 +293,19 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                             universalSearchError = null
                         )
                     }
-                    // Auto-verify direct IPTV stream items if enabled
+                    // Auto-resolve direct video URLs for Movies/VOD items on this page + verify direct IPTV streams
+                    val vodItemsToResolve = items.filter { item ->
+                        item.primaryStreamUrl == null &&
+                            (item.externalDetailId?.startsWith("archive:") == true ||
+                                item.externalDetailId?.startsWith("nasa:") == true)
+                    }.take(6)
+
+                    vodItemsToResolve.forEach { vodItem ->
+                        launch { verifyUniversalItem(vodItem) }
+                    }
+
                     if (settings.value.autoVerifyResults) {
-                        val directStreams = items.filter { it.primaryStreamUrl != null && it.format != IptvFormat.M3U }.take(10)
+                        val directStreams = items.filter { it.primaryStreamUrl != null && it.format != IptvFormat.M3U }.take(8)
                         directStreams.forEach { streamItem ->
                             launch { verifyUniversalItem(streamItem) }
                         }
@@ -408,6 +438,7 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
             title = title,
             url = source.url,
             subtitle = "$subtitle • ${source.format.badge}" + (source.quality?.let { " • $it" } ?: ""),
+            pageUrl = source.pageUrl,
             userAgent = source.userAgent,
             referrer = source.referrer,
             quality = source.quality,
@@ -478,7 +509,8 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 selectedContinent = continent,
-                selectedCountry = null
+                selectedCountry = null,
+                universalPage = 1
             )
         }
         if (_uiState.value.currentSection == VexoraSection.SMART_SEARCH ||
@@ -495,6 +527,7 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 selectedCountry = country,
                 selectedContinent = country?.continent ?: it.selectedContinent,
+                universalPage = 1,
                 showWorldCountryPicker = false
             )
         }

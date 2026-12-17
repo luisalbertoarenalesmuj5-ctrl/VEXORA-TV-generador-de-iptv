@@ -123,14 +123,17 @@ object PublicIptvDirectory {
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
-            name = "Lista IPTV Deportes en Vivo",
+            name = "Lista IPTV Deportes Global (Todo el Mundo)",
             url = "https://iptv-org.github.io/iptv/categories/sports.m3u",
             countryCode = "GLOBAL",
-            countryName = "Internacional",
-            categories = listOf("sports", "deportes", "global"),
+            countryName = "Global (Todos los Continentes)",
+            categories = listOf(
+                "sports", "deportes", "global", "mundo", "futbol", "football", "soccer",
+                "espn", "fox", "bein", "eurosport", "nba", "nfl", "f1", "boxeo", "ufc"
+            ),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.DEPORTES, IptvCategory.INTERNACIONAL),
             continent = IptvContinent.ALL,
-            sourceName = "IPTV-org Public M3U"
+            sourceName = "IPTV-org Sports Global"
         ),
         PublicSourceEntry(
             name = "Lista IPTV Películas y Cine",
@@ -305,8 +308,24 @@ object PublicIptvDirectory {
         )
     }
 
+    val sportsSearchKeywords = setOf(
+        "deporte", "deportes", "sport", "sports", "espn", "fox sports", "tudn", "tyc",
+        "bein", "dazn", "eurosport", "sky sports", "tnt sports", "claro sports", "directv",
+        "futbol", "football", "soccer", "nba", "nfl", "mlb", "nhl", "ufc", "mma",
+        "f1", "formula", "motor", "racing", "moto", "tenis", "tennis", "golf",
+        "box", "boxeo", "boxing", "wrestling", "lucha", "fifa", "olympic", "olimpic",
+        "red bull", "gol", "marca", "teledeporte", "win sports", "esport", "esports"
+    )
+
+    fun isSportsQuery(normalizedQuery: String): Boolean {
+        if (normalizedQuery.isBlank()) return false
+        return sportsSearchKeywords.any { kw ->
+            normalizedQuery == kw || normalizedQuery.contains(kw)
+        }
+    }
+
     fun m3uEndpointForCategory(category: IptvCategory, continent: IptvContinent = IptvContinent.ALL): String {
-        if (continent != IptvContinent.ALL && category == IptvCategory.TODAS) {
+        if (continent != IptvContinent.ALL && (category == IptvCategory.TODAS || category == IptvCategory.DEPORTES)) {
             return when (continent) {
                 IptvContinent.AMERICAS -> "https://iptv-org.github.io/iptv/regions/amer.m3u"
                 IptvContinent.EUROPE -> "https://iptv-org.github.io/iptv/regions/eur.m3u"

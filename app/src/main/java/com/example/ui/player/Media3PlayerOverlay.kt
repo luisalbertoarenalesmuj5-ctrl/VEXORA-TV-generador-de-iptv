@@ -38,12 +38,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Hd
@@ -131,6 +133,8 @@ fun Media3PlayerOverlay(
     onSelectQueueIndex: (Int) -> Unit,
     onPreviousChannel: () -> Unit,
     onNextChannel: () -> Unit,
+    onCopyUrl: (String) -> Unit = {},
+    onOpenPageUrl: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -795,24 +799,50 @@ fun Media3PlayerOverlay(
             }
 
             if (!isInPip) {
-                // Bottom stream URL footer
+                // Bottom stream URL & source page URL footer
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(VexoraSurface)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = playbackItem.url,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VexoraTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = playbackItem.url,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VexoraCyanGlow,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!playbackItem.pageUrl.isNullOrBlank() && playbackItem.pageUrl != playbackItem.url) {
+                            Text(
+                                text = "Página: ${playbackItem.pageUrl}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VexoraTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    IconButton(onClick = { onCopyUrl(playbackItem.url) }) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copiar URL del video",
+                            tint = VexoraCyanGlow
+                        )
+                    }
+                    if (!playbackItem.pageUrl.isNullOrBlank() && playbackItem.pageUrl != playbackItem.url) {
+                        IconButton(onClick = { onOpenPageUrl(playbackItem.pageUrl) }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Abrir página de origen",
+                                tint = VexoraNeonViolet
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
                     Surface(
                         color = VexoraNeonViolet.copy(alpha = 0.2f),
                         shape = CircleShape,

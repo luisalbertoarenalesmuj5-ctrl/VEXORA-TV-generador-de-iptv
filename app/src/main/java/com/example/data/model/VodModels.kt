@@ -15,6 +15,7 @@ data class PlayableSourceOption(
     val url: String,
     val format: IptvFormat,
     val sourceProvider: String,
+    val pageUrl: String? = null,
     val quality: String? = null,
     val sizeLabel: String? = null,
     val userAgent: String? = null,
@@ -35,7 +36,8 @@ data class SeriesEpisode(
     val overview: String,
     val airDate: String?,
     val runtimeMinutes: Int?,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    val pageUrl: String? = null
 )
 
 data class SeriesSeason(
@@ -52,6 +54,7 @@ data class UniversalSearchItem(
     val subtitle: String,
     val description: String,
     val posterUrl: String? = null,
+    val pageUrl: String? = null,
     val year: String? = null,
     val language: String? = null,
     val countryName: String = "Internacional",

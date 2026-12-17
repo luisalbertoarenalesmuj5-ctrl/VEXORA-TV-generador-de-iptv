@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +105,7 @@ fun VexoraApp(
     viewModel: VexoraViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -130,6 +132,18 @@ fun VexoraApp(
         clipboard.setPrimaryClip(ClipData.newPlainText("VEXORA TV", text))
         scope.launch {
             snackbarHostState.showSnackbar(confirmation)
+        }
+    }
+
+    fun openExternalPage(url: String) {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", ignoreCase = true) && !clean.startsWith("https://", ignoreCase = true)) {
+            return
+        }
+        runCatching { uriHandler.openUri(clean) }.onFailure {
+            scope.launch {
+                snackbarHostState.showSnackbar("No se pudo abrir la página en el navegador")
+            }
         }
     }
 
@@ -186,6 +200,7 @@ fun VexoraApp(
                             settings = settings,
                             viewModel = viewModel,
                             onCopyText = { text, msg -> copyToClipboard(text, msg) },
+                            onOpenPageUrl = ::openExternalPage,
                             onOpenImportDialog = { showImportDialog = true }
                         )
                     }
@@ -311,6 +326,7 @@ fun VexoraApp(
                             settings = settings,
                             viewModel = viewModel,
                             onCopyText = { text, msg -> copyToClipboard(text, msg) },
+                            onOpenPageUrl = ::openExternalPage,
                             onOpenImportDialog = { showImportDialog = true }
                         )
                     }
@@ -325,6 +341,7 @@ fun VexoraApp(
                 onDismiss = viewModel::closeUniversalDetail,
                 onPlaySource = viewModel::playPlayableSource,
                 onCopyUrl = { url -> copyToClipboard(url) },
+                onOpenPageUrl = ::openExternalPage,
                 onRefreshSources = viewModel::openUniversalDetail,
                 onSearchEpisodeSources = viewModel::searchEpisodeSources
             )
@@ -401,6 +418,8 @@ fun VexoraApp(
                 onSelectQueueIndex = viewModel::playQueueItemAt,
                 onPreviousChannel = viewModel::playPreviousInQueue,
                 onNextChannel = viewModel::playNextInQueue,
+                onCopyUrl = { url -> copyToClipboard(url) },
+                onOpenPageUrl = ::openExternalPage,
                 onClose = viewModel::closePlayer
             )
         }
@@ -418,6 +437,7 @@ private fun VexoraSectionContent(
     settings: com.example.data.local.VexoraSettings,
     viewModel: VexoraViewModel,
     onCopyText: (String, String) -> Unit,
+    onOpenPageUrl: (String) -> Unit,
     onOpenImportDialog: () -> Unit
 ) {
     when (uiState.currentSection) {
@@ -437,7 +457,10 @@ private fun VexoraSectionContent(
                 onPlayItem = viewModel::playUniversalItem,
                 onOpenDetail = viewModel::openUniversalDetail,
                 onVerifyItem = viewModel::verifyUniversalItem,
-                onCopyUrl = { url -> onCopyText(url, "URL copiada al portapapeles") }
+                onCopyUrl = { url -> onCopyText(url, "URL copiada al portapapeles") },
+                onOpenPageUrl = onOpenPageUrl,
+                onPreviousPage = viewModel::previousUniversalPage,
+                onNextPage = viewModel::nextUniversalPage
             )
         }
 

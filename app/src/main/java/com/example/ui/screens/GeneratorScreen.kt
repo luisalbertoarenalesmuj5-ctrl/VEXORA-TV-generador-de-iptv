@@ -83,6 +83,7 @@ import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
 import com.example.data.model.IptvSearchResult
 import com.example.data.model.VerificationStatus
+import com.example.data.network.PublicIptvDirectory
 import com.example.ui.components.IptvResultCard
 import com.example.ui.components.NeonGlowButton
 import com.example.ui.components.NeonOutlinedButton
@@ -447,6 +448,61 @@ fun GeneratorScreen(
             }
         }
 
+        // 3c. Global Sports Quick Filters (Networks & Disciplines)
+        if (uiState.selectedCategory == IptvCategory.DEPORTES ||
+            PublicIptvDirectory.isSportsQuery(uiState.searchQuery.lowercase())
+        ) {
+            item(key = "sports_quick_filters") {
+                val sportsChips = remember {
+                    listOf(
+                        "Todos Deportes" to "",
+                        "ESPN" to "ESPN",
+                        "Fútbol" to "futbol",
+                        "Fox Sports" to "fox",
+                        "beIN / Eurosport" to "bein",
+                        "NBA / Basket" to "nba",
+                        "F1 / Motor" to "f1",
+                        "Boxeo / UFC" to "ufc"
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    sportsChips.forEach { (label, queryToken) ->
+                        val selected = if (queryToken.isEmpty()) {
+                            uiState.searchQuery.isBlank()
+                        } else {
+                            uiState.searchQuery.equals(queryToken, ignoreCase = true)
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onQueryChange(queryToken)
+                                onSearchSubmit(false)
+                            },
+                            label = {
+                                Text(label, style = MaterialTheme.typography.labelMedium)
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VexoraCyanGlow.copy(alpha = 0.24f),
+                                selectedLabelColor = VexoraCyanGlow,
+                                containerColor = VexoraSurface,
+                                labelColor = VexoraTextSecondary
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .focusable()
+                                .testTag("sports_chip_${queryToken.ifEmpty { "all" }.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
         // 4. Pro Format & Sorting Controls
         item(key = "pro_controls") {
             Row(
@@ -713,7 +769,7 @@ fun GeneratorScreen(
                             text = if (hideInactiveLinks && uiState.results.isNotEmpty()) {
                                 "Desactiva 'Solo activas' o presiona Actualizar para volver a comprobar."
                             } else {
-                                "Prueba buscando por país (Guatemala, México), deporte, película o selecciona 'Todas'."
+                                "Prueba buscando 'ESPN', 'Fútbol', país (Guatemala, Japón), continente o selecciona 'Todas'."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = VexoraTextSecondary
@@ -774,7 +830,7 @@ private fun IptvSearchInput(
         singleLine = true,
         placeholder = {
             Text(
-                text = "Buscar país, canal, deportes, películas, series o m3u8...",
+                text = "Buscar ESPN, deportes, país, continente, canal o m3u8...",
                 color = VexoraTextMuted
             )
         },

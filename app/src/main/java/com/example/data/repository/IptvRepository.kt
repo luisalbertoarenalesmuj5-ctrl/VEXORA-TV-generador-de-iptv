@@ -21,6 +21,7 @@ import com.example.data.model.VerificationStatus
 import com.example.data.model.WorldContinentEntry
 import com.example.data.model.WorldCountryEntry
 import com.example.data.network.IptvPublicApiService
+import com.example.data.network.PublicIptvDirectory
 import com.example.data.network.StreamVerifier
 import com.example.data.network.VodPublicApiService
 import com.example.data.parser.M3uParser
@@ -84,10 +85,12 @@ class IptvRepository(
         favoriteUrls: Set<String>,
         continent: IptvContinent = IptvContinent.ALL,
         countryCode: String? = null,
+        page: Int = 1,
         forceRefresh: Boolean = false
     ): Result<List<UniversalSearchItem>> = withContext(Dispatchers.IO) {
         try {
             val cleanQuery = query.trim()
+            val safePage = page.coerceAtLeast(1)
 
             coroutineScope {
                 val moviesDeferred = if (filter == UniversalContentType.ALL || filter == UniversalContentType.MOVIES) {
@@ -96,7 +99,8 @@ class IptvRepository(
                             vodApiService.searchArchiveOrg(
                                 query = cleanQuery,
                                 contentType = UniversalContentType.MOVIES,
-                                limit = if (filter == UniversalContentType.MOVIES) 18 else 8
+                                limit = if (filter == UniversalContentType.MOVIES) 18 else 8,
+                                page = safePage
                             )
                         }.getOrDefault(emptyList())
                     }
@@ -104,7 +108,7 @@ class IptvRepository(
 
                 val nasaDeferred = if ((filter == UniversalContentType.ALL || filter == UniversalContentType.MOVIES) && cleanQuery.isNotBlank()) {
                     async {
-                        runCatching { vodApiService.searchNasaVideos(cleanQuery, limit = 4) }
+                        runCatching { vodApiService.searchNasaVideos(cleanQuery, limit = 4, page = safePage) }
                             .getOrDefault(emptyList())
                     }
                 } else null
@@ -115,7 +119,8 @@ class IptvRepository(
                         runCatching {
                             vodApiService.searchTvMazeSeries(
                                 query = tvQuery,
-                                limit = if (filter == UniversalContentType.SERIES) 14 else 6
+                                limit = if (filter == UniversalContentType.SERIES) 12 else 6,
+                                page = safePage
                             )
                         }.getOrDefault(emptyList())
                     }
@@ -127,7 +132,8 @@ class IptvRepository(
                             vodApiService.searchArchiveOrg(
                                 query = cleanQuery,
                                 contentType = UniversalContentType.SERIES,
-                                limit = 8
+                                limit = 8,
+                                page = safePage
                             )
                         }.getOrDefault(emptyList())
                     }
@@ -139,7 +145,8 @@ class IptvRepository(
                             vodApiService.searchArchiveOrg(
                                 query = cleanQuery,
                                 contentType = UniversalContentType.SPORTS,
-                                limit = 6
+                                limit = 6,
+                                page = safePage
                             )
                         }.getOrDefault(emptyList())
                     }
@@ -177,13 +184,16 @@ class IptvRepository(
                     }
                     .map { it.toUniversalItem(filter) }
 
-                val combined = when (filter) {
-                    UniversalContentType.MOVIES -> movieHits + nasaHits + iptvHits
-                    UniversalContentType.SERIES -> seriesHits + iptvHits
-                    UniversalContentType.SPORTS -> iptvHits + sportsVodHits
-                    UniversalContentType.LIVE_TV,
-                    UniversalContentType.PLAYLISTS -> iptvHits
-                    UniversalContentType.ALL -> interleaveResults(
+                val isSportsIntent = PublicIptvDirectory.isSportsQuery(cleanQuery.lowercase())
+                val combined = when {
+                    filter == UniversalContentType.MOVIES -> movieHits + nasaHits + iptvHits
+                    filter == UniversalContentType.SERIES -> seriesHits + iptvHits
+                    filter == UniversalContentType.SPORTS -> iptvHits + sportsVodHits
+                    filter == UniversalContentType.LIVE_TV ||
+                        filter == UniversalContentType.PLAYLISTS -> iptvHits
+                    filter == UniversalContentType.ALL && isSportsIntent ->
+                        iptvHits + movieHits + nasaHits + seriesHits
+                    else -> interleaveResults(
                         movieHits + nasaHits,
                         seriesHits,
                         iptvHits
@@ -232,7 +242,7 @@ class IptvRepository(
             }
             extId.startsWith("nasa:") -> {
                 val collectionUrl = extId.removePrefix("nasa:")
-                val sources = runCatching { vodApiService.resolveNasaAssetSources(collectionUrl) }
+                val sources = runCatching { vodApiService.resolveNasaAssetSources(collectionUrl, item.pageUrl) }
                     .getOrDefault(emptyList())
                 val verifiedSources = verifyTopSources(sources, maxToVerify = 2, timeoutSeconds = timeoutSeconds)
                 val best = verifiedSources.firstOrNull { it.verificationStatus == VerificationStatus.ACTIVE }
@@ -284,6 +294,7 @@ class IptvRepository(
                             url = ch.url,
                             format = ch.format,
                             sourceProvider = ch.sourceName,
+                            pageUrl = item.pageUrl ?: ch.url,
                             quality = ch.quality,
                             userAgent = ch.userAgent,
                             referrer = ch.referrer,
@@ -397,6 +408,7 @@ class IptvRepository(
                     url = ch.url,
                     format = ch.format,
                     sourceProvider = ch.sourceName,
+                    pageUrl = episode.pageUrl ?: ch.url,
                     quality = ch.quality,
                     userAgent = ch.userAgent,
                     referrer = ch.referrer,
@@ -404,7 +416,10 @@ class IptvRepository(
                 )
             }
 
-            val combined = (resolvedArchiveSources + iptvSources).distinctBy { it.url }.take(6)
+            val combined = (resolvedArchiveSources + iptvSources)
+                .map { src -> if (src.pageUrl == null) src.copy(pageUrl = episode.pageUrl) else src }
+                .distinctBy { it.url }
+                .take(6)
             verifyTopSources(combined, maxToVerify = 4, timeoutSeconds = timeoutSeconds)
         }
     }
@@ -468,6 +483,7 @@ class IptvRepository(
             url = url,
             format = format,
             sourceProvider = sourceName,
+            pageUrl = url,
             quality = quality,
             userAgent = userAgent,
             referrer = referrer,
@@ -484,6 +500,7 @@ class IptvRepository(
             subtitle = "$countryName • ${format.badge}" + (quality?.let { " • $it" } ?: ""),
             description = "$sourceName • Categoría: $catSummary • País: $countryName",
             posterUrl = logoUrl,
+            pageUrl = url,
             countryName = countryName,
             contentType = resolvedType,
             sourceName = sourceName,

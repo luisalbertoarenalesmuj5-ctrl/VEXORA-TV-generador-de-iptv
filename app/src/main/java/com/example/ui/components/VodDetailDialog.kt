@@ -22,8 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -41,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,12 +87,17 @@ fun VodDetailDialog(
     onDismiss: () -> Unit,
     onPlaySource: (title: String, subtitle: String, posterUrl: String?, source: PlayableSourceOption) -> Unit,
     onCopyUrl: (String) -> Unit,
+    onOpenPageUrl: (String) -> Unit,
     onRefreshSources: (UniversalSearchItem) -> Unit,
     onSearchEpisodeSources: (seriesTitle: String, episode: SeriesEpisode) -> Unit
 ) {
     var selectedSeasonNumber by remember(item.id, item.seasons.size) {
         mutableIntStateOf(item.seasons.firstOrNull()?.seasonNumber ?: 1)
     }
+    var selectedSourcePageIndex by remember(item.id, item.playableSources.size) {
+        mutableIntStateOf(0)
+    }
+    var showAllSources by remember(item.id) { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -213,6 +223,59 @@ fun VodDetailDialog(
                     color = VexoraTextSecondary
                 )
 
+                if (!item.pageUrl.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VexoraDeepSpace)
+                            .border(1.dp, VexoraNeonViolet.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = null,
+                                tint = VexoraCyanGlow,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "URL de página (Origen Seekee)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = VexoraTextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = item.pageUrl,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VexoraCyanGlow,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NeonOutlinedButton(
+                                text = "COPIAR PÁGINA",
+                                icon = Icons.Filled.ContentCopy,
+                                onClick = { onCopyUrl(item.pageUrl) }
+                            )
+                            NeonOutlinedButton(
+                                text = "ABRIR PÁGINA",
+                                icon = Icons.AutoMirrored.Filled.OpenInNew,
+                                accentColor = VexoraNeonViolet.copy(alpha = 0.7f),
+                                onClick = { onOpenPageUrl(item.pageUrl) }
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = VexoraCardBorder)
                 Spacer(Modifier.height(14.dp))
@@ -289,16 +352,103 @@ fun VodDetailDialog(
                         )
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item.playableSources.forEach { src ->
+                    val safeSourceIndex = selectedSourcePageIndex.coerceIn(0, item.playableSources.lastIndex)
+                    if (item.playableSources.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (showAllSources) {
+                                    "Mostrando ${item.playableSources.size} fuentes"
+                                } else {
+                                    "URL ${safeSourceIndex + 1} de ${item.playableSources.size} (1 por página)"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = VexoraCyanGlow
+                            )
+                            FilterChip(
+                                selected = showAllSources,
+                                onClick = { showAllSources = !showAllSources },
+                                label = {
+                                    Text(
+                                        text = if (showAllSources) "1 por página" else "Ver todas",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            )
+                        }
+                    }
+
+                    if (showAllSources || item.playableSources.size == 1) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item.playableSources.forEach { src ->
+                                SourceOptionRow(
+                                    source = src,
+                                    onPlay = {
+                                        onDismiss()
+                                        onPlaySource(item.title, item.subtitle, item.posterUrl, src)
+                                    },
+                                    onCopy = { onCopyUrl(src.url) },
+                                    onOpenPageUrl = onOpenPageUrl
+                                )
+                            }
+                        }
+                    } else {
+                        val activeSource = item.playableSources[safeSourceIndex]
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SourceOptionRow(
-                                source = src,
+                                source = activeSource,
                                 onPlay = {
                                     onDismiss()
-                                    onPlaySource(item.title, item.subtitle, item.posterUrl, src)
+                                    onPlaySource(item.title, item.subtitle, item.posterUrl, activeSource)
                                 },
-                                onCopy = { onCopyUrl(src.url) }
+                                onCopy = { onCopyUrl(activeSource.url) },
+                                onOpenPageUrl = onOpenPageUrl
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                NeonOutlinedButton(
+                                    text = "ANTERIOR",
+                                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    enabled = safeSourceIndex > 0,
+                                    onClick = { selectedSourcePageIndex = (safeSourceIndex - 1).coerceAtLeast(0) }
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item.playableSources.forEachIndexed { idx, _ ->
+                                        FilterChip(
+                                            selected = idx == safeSourceIndex,
+                                            onClick = { selectedSourcePageIndex = idx },
+                                            label = { Text("${idx + 1}") },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = VexoraNeonViolet.copy(alpha = 0.35f),
+                                                selectedLabelColor = Color.White,
+                                                containerColor = VexoraDeepSpace,
+                                                labelColor = VexoraTextSecondary
+                                            ),
+                                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                                        )
+                                    }
+                                }
+                                NeonOutlinedButton(
+                                    text = "SIGUIENTE",
+                                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    enabled = safeSourceIndex < item.playableSources.lastIndex,
+                                    onClick = {
+                                        selectedSourcePageIndex = (safeSourceIndex + 1).coerceAtMost(item.playableSources.lastIndex)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -398,7 +548,8 @@ fun VodDetailDialog(
                                                         epSource
                                                     )
                                                 },
-                                                onCopy = { onCopyUrl(epSource.url) }
+                                                onCopy = { onCopyUrl(epSource.url) },
+                                                onOpenPageUrl = onOpenPageUrl
                                             )
                                         }
                                     }
@@ -422,7 +573,8 @@ fun VodDetailDialog(
                             episodes.forEach { ep ->
                                 EpisodeRowCard(
                                     episode = ep,
-                                    onSearchSources = { onSearchEpisodeSources(item.title, ep) }
+                                    onSearchSources = { onSearchEpisodeSources(item.title, ep) },
+                                    onOpenPageUrl = onOpenPageUrl
                                 )
                             }
                         }
@@ -438,7 +590,8 @@ fun VodDetailDialog(
 private fun SourceOptionRow(
     source: PlayableSourceOption,
     onPlay: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    onOpenPageUrl: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -481,7 +634,18 @@ private fun SourceOptionRow(
             )
         }
 
-        Spacer(Modifier.height(6.dp))
+        if (!source.pageUrl.isNullOrBlank() && source.pageUrl != source.url) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Página: ${source.pageUrl}",
+                style = MaterialTheme.typography.labelSmall,
+                color = VexoraTextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
         Text(
             text = source.url,
             style = MaterialTheme.typography.bodySmall,
@@ -504,6 +668,14 @@ private fun SourceOptionRow(
                 icon = Icons.Filled.ContentCopy,
                 onClick = onCopy
             )
+            if (!source.pageUrl.isNullOrBlank()) {
+                NeonOutlinedButton(
+                    text = "ABRIR PÁGINA",
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    accentColor = VexoraNeonViolet.copy(alpha = 0.65f),
+                    onClick = { onOpenPageUrl(source.pageUrl) }
+                )
+            }
         }
     }
 }
@@ -511,7 +683,8 @@ private fun SourceOptionRow(
 @Composable
 private fun EpisodeRowCard(
     episode: SeriesEpisode,
-    onSearchSources: () -> Unit
+    onSearchSources: () -> Unit,
+    onOpenPageUrl: (String) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -553,6 +726,15 @@ private fun EpisodeRowCard(
                     color = VexoraStatusActive
                 )
             }
+            if (!episode.pageUrl.isNullOrBlank()) {
+                Text(
+                    text = episode.pageUrl,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VexoraCyanGlow,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = episode.overview,
                 style = MaterialTheme.typography.bodySmall,
@@ -561,12 +743,26 @@ private fun EpisodeRowCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(8.dp))
-        NeonOutlinedButton(
-            text = "FUENTES",
-            icon = Icons.Filled.Search,
-            accentColor = VexoraNeonViolet.copy(alpha = 0.7f),
-            onClick = onSearchSources
-        )
+        Spacer(Modifier.width(4.dp))
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            NeonOutlinedButton(
+                text = "FUENTES",
+                icon = Icons.Filled.Search,
+                accentColor = VexoraNeonViolet.copy(alpha = 0.7f),
+                onClick = onSearchSources
+            )
+            if (!episode.pageUrl.isNullOrBlank()) {
+                IconButton(onClick = { onOpenPageUrl(episode.pageUrl) }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Abrir página del episodio",
+                        tint = VexoraCyanGlow
+                    )
+                }
+            }
+        }
     }
 }

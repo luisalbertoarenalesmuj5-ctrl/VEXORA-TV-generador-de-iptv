@@ -29,6 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -85,6 +89,7 @@ import com.example.data.model.IptvContinent
 import com.example.data.model.UniversalContentType
 import com.example.data.model.UniversalSearchItem
 import com.example.data.model.VerificationStatus
+import com.example.data.network.PublicIptvDirectory
 import com.example.ui.components.NeonGlowButton
 import com.example.ui.components.NeonOutlinedButton
 import com.example.ui.components.SignalStrengthMeter
@@ -121,11 +126,14 @@ fun SmartSearchScreen(
     onOpenDetail: (UniversalSearchItem) -> Unit,
     onVerifyItem: (UniversalSearchItem) -> Unit,
     onCopyUrl: (String) -> Unit,
+    onOpenPageUrl: (String) -> Unit,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val quickTopics = remember {
-        listOf("Guatemala", "México", "Deportes", "Sci-Fi", "Cosmos", "Chaplin", "Noticias")
+        listOf("ESPN", "Deportes", "Fútbol", "Guatemala", "México", "Europa", "Asia", "Cosmos")
     }
 
     LazyColumn(
@@ -404,6 +412,60 @@ fun SmartSearchScreen(
             }
         }
 
+        // 2c. Sports Quick Sub-Filters
+        if (uiState.universalFilter == UniversalContentType.SPORTS ||
+            PublicIptvDirectory.isSportsQuery(uiState.universalQuery.lowercase())
+        ) {
+            item(key = "universal_sports_filters") {
+                val sportsChips = remember {
+                    listOf(
+                        "Todos Deportes" to "",
+                        "ESPN" to "ESPN",
+                        "Fútbol" to "futbol",
+                        "Motor / F1" to "f1",
+                        "NBA / Basket" to "nba",
+                        "Boxeo / UFC" to "ufc",
+                        "beIN / Gol" to "bein"
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    sportsChips.forEach { (label, queryToken) ->
+                        val selected = if (queryToken.isEmpty()) {
+                            uiState.universalQuery.isBlank()
+                        } else {
+                            uiState.universalQuery.equals(queryToken, ignoreCase = true)
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onQueryChange(queryToken)
+                                onSearchSubmit(false)
+                            },
+                            label = {
+                                Text(label, style = MaterialTheme.typography.labelMedium)
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = VexoraCyanGlow.copy(alpha = 0.24f),
+                                selectedLabelColor = VexoraCyanGlow,
+                                containerColor = VexoraSurface,
+                                labelColor = VexoraTextSecondary
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .focusable()
+                                .testTag("universal_sports_${queryToken.ifEmpty { "all" }.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
         // 3. Results Summary Strip
         item(key = "universal_summary") {
             val activeCount = uiState.universalResults.count { it.verificationStatus == VerificationStatus.ACTIVE }
@@ -416,7 +478,7 @@ fun SmartSearchScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${uiState.universalResults.size} resultados • ${uiState.universalFilter.label}",
+                        text = "${uiState.universalResults.size} resultados • ${uiState.universalFilter.label} • Pág. ${uiState.universalPage}",
                         style = MaterialTheme.typography.titleMedium,
                         color = VexoraTextPrimary
                     )
@@ -544,7 +606,18 @@ fun SmartSearchScreen(
                         onPlay = { onPlayItem(item) },
                         onOpenDetail = { onOpenDetail(item) },
                         onVerify = { onVerifyItem(item) },
-                        onCopyUrl = { url -> onCopyUrl(url) }
+                        onCopyUrl = onCopyUrl,
+                        onOpenPageUrl = onOpenPageUrl
+                    )
+                }
+
+                item(key = "universal_pagination") {
+                    UniversalPaginationBar(
+                        currentPage = uiState.universalPage,
+                        hasResults = uiState.universalResults.isNotEmpty(),
+                        isLoading = uiState.isUniversalSearching,
+                        onPreviousPage = onPreviousPage,
+                        onNextPage = onNextPage
                     )
                 }
             }
@@ -563,7 +636,8 @@ private fun UniversalResultCard(
     onPlay: () -> Unit,
     onOpenDetail: () -> Unit,
     onVerify: () -> Unit,
-    onCopyUrl: (String) -> Unit
+    onCopyUrl: (String) -> Unit,
+    onOpenPageUrl: (String) -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val borderBrush = when {
@@ -700,6 +774,63 @@ private fun UniversalResultCard(
 
             Spacer(Modifier.height(10.dp))
 
+            // Seekee-style URL bar (Page URL + Direct Video URL)
+            val displayPageUrl = item.pageUrl
+            val displayStreamUrl = item.primaryStreamUrl
+            if (!displayPageUrl.isNullOrBlank() || !displayStreamUrl.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VexoraDeepSpace.copy(alpha = 0.9f))
+                        .border(1.dp, VexoraCardBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (!displayPageUrl.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = null,
+                                tint = VexoraNeonViolet,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Página: $displayPageUrl",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VexoraTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (!displayStreamUrl.isNullOrBlank() && displayStreamUrl != displayPageUrl) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = VexoraCyanGlow,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Video ${item.format.badge}: $displayStreamUrl",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VexoraCyanGlow,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+
             // Availability Status & Source Metadata
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -739,7 +870,8 @@ private fun UniversalResultCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Action Buttons: REPRODUCIR + VER DETALLES/TEMPORADAS + COPIAR URL + VERIFICAR
+            // Action Buttons: REPRODUCIR + DETALLES + COPIAR URL + ABRIR PÁGINA + VERIFICAR
+            val copyTargetUrl = item.primaryStreamUrl ?: item.pageUrl
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -768,12 +900,27 @@ private fun UniversalResultCard(
                     onClick = onOpenDetail
                 )
 
-                if (!item.primaryStreamUrl.isNullOrBlank()) {
+                if (!copyTargetUrl.isNullOrBlank()) {
                     NeonOutlinedButton(
                         text = "COPIAR URL",
                         icon = Icons.Filled.ContentCopy,
                         accentColor = VexoraCyanGlow.copy(alpha = 0.65f),
-                        onClick = { onCopyUrl(item.primaryStreamUrl) }
+                        onClick = { onCopyUrl(copyTargetUrl) }
+                    )
+                }
+
+                if (!item.pageUrl.isNullOrBlank() &&
+                    (item.contentType == UniversalContentType.MOVIES ||
+                        item.contentType == UniversalContentType.SERIES ||
+                        item.pageUrl.contains("archive.org/details") ||
+                        item.pageUrl.contains("tvmaze.com") ||
+                        item.pageUrl.contains("images.nasa.gov"))
+                ) {
+                    NeonOutlinedButton(
+                        text = "ABRIR PÁGINA",
+                        icon = Icons.AutoMirrored.Filled.OpenInNew,
+                        accentColor = VexoraNeonViolet.copy(alpha = 0.75f),
+                        onClick = { onOpenPageUrl(item.pageUrl) }
                     )
                 }
 
@@ -793,6 +940,56 @@ private fun UniversalResultCard(
 }
 
 @Composable
+private fun UniversalPaginationBar(
+    currentPage: Int,
+    hasResults: Boolean,
+    isLoading: Boolean,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(VexoraSurface)
+            .border(1.dp, VexoraCardBorderBright, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NeonOutlinedButton(
+            text = "ANTERIOR",
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            enabled = currentPage > 1 && !isLoading,
+            onClick = onPreviousPage,
+            modifier = Modifier.testTag("btn_universal_prev_page")
+        )
+
+        Surface(
+            color = VexoraNeonViolet.copy(alpha = 0.24f),
+            shape = CircleShape,
+            border = androidx.compose.foundation.BorderStroke(1.dp, VexoraNeonViolet)
+        ) {
+            Text(
+                text = "Página $currentPage",
+                style = MaterialTheme.typography.titleSmall,
+                color = VexoraTextPrimary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+
+        NeonOutlinedButton(
+            text = "SIGUIENTE",
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            enabled = hasResults && !isLoading,
+            onClick = onNextPage,
+            modifier = Modifier.testTag("btn_universal_next_page")
+        )
+    }
+}
+
+@Composable
 private fun SeekeeSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
@@ -805,7 +1002,7 @@ private fun SeekeeSearchField(
         singleLine = true,
         placeholder = {
             Text(
-                text = "Película, serie, canal IPTV, deporte, país o idioma...",
+                text = "Película, serie, ESPN, deportes, canal IPTV o país...",
                 color = VexoraTextMuted
             )
         },

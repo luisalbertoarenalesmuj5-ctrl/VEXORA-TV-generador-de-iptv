@@ -30,7 +30,9 @@ class IptvPublicApiService(
         val country: String,
         val categories: List<String>,
         val isNsfw: Boolean,
-        val logo: String?
+        val logo: String?,
+        val network: String? = null,
+        val altNames: List<String> = emptyList()
     )
 
     data class ApiStreamEntry(
@@ -74,6 +76,13 @@ class IptvPublicApiService(
             val normalizedQuery = normalizeText(query)
             val queryContinent = detectContinentFromQuery(normalizedQuery)
             val effectiveContinent = if (continent != IptvContinent.ALL) continent else queryContinent
+            val isSportsQuery = PublicIptvDirectory.isSportsQuery(normalizedQuery)
+            val isSportsMode = category == IptvCategory.DEPORTES || isSportsQuery
+            val effectiveCategory = if (category == IptvCategory.TODAS && isSportsQuery) {
+                IptvCategory.DEPORTES
+            } else {
+                category
+            }
 
             // Load API index (channels, streams, countries, regions) first or in parallel
             val apiLoadResult = runCatching { loadIndexIfNeeded(forceRefreshIndex) }
@@ -112,19 +121,56 @@ class IptvPublicApiService(
             val m3uEndpoint = if (targetCountryCode != null) {
                 "https://iptv-org.github.io/iptv/countries/${targetCountryCode.lowercase()}.m3u"
             } else {
-                PublicIptvDirectory.m3uEndpointForCategory(category, effectiveContinent)
+                PublicIptvDirectory.m3uEndpointForCategory(effectiveCategory, effectiveContinent)
             }
 
             val defaultCountryLabel = targetCountryCode?.let { code ->
                 allCountries.firstOrNull { it.code == code }?.spanishName ?: code
-            } ?: defaultCountryForCategory(category, effectiveContinent)
+            } ?: defaultCountryForCategory(effectiveCategory, effectiveContinent)
 
-            // Fetch targeted M3U (skip huge index.m3u download if we already have JSON streams unless specific endpoint)
-            val categoryM3uChannels = if (m3uEndpoint.endsWith("/index.m3u") && apiLoadResult.isSuccess) {
-                emptyList()
-            } else {
-                runCatching { fetchAndParseM3u(m3uEndpoint, defaultCountryLabel, forceRefreshIndex) }
-                    .getOrDefault(emptyList())
+            // Fetch targeted M3U + global sports M3U when sports mode is active
+            val categoryM3uChannels = coroutineScope {
+                val primaryM3uDeferred = async {
+                    if (m3uEndpoint.endsWith("/index.m3u") && apiLoadResult.isSuccess) {
+                        emptyList()
+                    } else {
+                        runCatching { fetchAndParseM3u(m3uEndpoint, defaultCountryLabel, forceRefreshIndex) }
+                            .getOrDefault(emptyList())
+                    }
+                }
+                val extraSportsDeferred = if (
+                    isSportsMode &&
+                    targetCountryCode == null &&
+                    effectiveContinent == IptvContinent.ALL &&
+                    !m3uEndpoint.endsWith("/sports.m3u")
+                ) {
+                    async {
+                        runCatching {
+                            fetchAndParseM3u(
+                                "https://iptv-org.github.io/iptv/categories/sports.m3u",
+                                "Deportes Global",
+                                forceRefreshIndex
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+
+                val primaryList = primaryM3uDeferred.await()
+                val extraSports = extraSportsDeferred?.await().orEmpty()
+                if (targetCountryCode == null && effectiveContinent == IptvContinent.ALL) {
+                    (primaryList + extraSports).distinctBy { it.streamUrl }
+                } else {
+                    val filteredPrimary = if (isSportsMode) {
+                        primaryList.filter { ch ->
+                            PublicIptvDirectory.isSportsQuery(normalizeText(ch.name)) ||
+                                PublicIptvDirectory.isSportsQuery(normalizeText(ch.groupTitle)) ||
+                                ch.groupTitle.contains("sport", ignoreCase = true) ||
+                                ch.name.contains("sport", ignoreCase = true) ||
+                                ch.name.contains("gol", ignoreCase = true)
+                        }.ifEmpty { primaryList }
+                    } else primaryList
+                    filteredPrimary.distinctBy { it.streamUrl }
+                }
             }
 
             val resultsByUrl = LinkedHashMap<String, IptvSearchResult>()
@@ -132,11 +178,12 @@ class IptvPublicApiService(
             // 1. Official curated global/continent/category M3U playlists
             PublicIptvDirectory.authorizedPlaylists
                 .filter { entry ->
-                    val matchesCategory = category == IptvCategory.TODAS || entry.appCategories.contains(category)
+                    val matchesCategory = effectiveCategory == IptvCategory.TODAS || entry.appCategories.contains(effectiveCategory)
                     val matchesContinent = effectiveContinent == IptvContinent.ALL ||
                         entry.continent == effectiveContinent ||
                         entry.continent == IptvContinent.ALL
                     val matchesQuery = normalizedQuery.isBlank() ||
+                        isSportsQuery && entry.appCategories.contains(IptvCategory.DEPORTES) ||
                         normalizeText(entry.name).contains(normalizedQuery) ||
                         normalizeText(entry.countryName).contains(normalizedQuery) ||
                         normalizeText(entry.countryCode).contains(normalizedQuery) ||
@@ -155,7 +202,10 @@ class IptvPublicApiService(
             // 2. Dynamic World Country M3U Playlists (every country in every continent!)
             val countryPlaylistCandidates = when {
                 matchedCountries.isNotEmpty() -> matchedCountries.take(10)
-                effectiveContinent == IptvContinent.ALL && category == IptvCategory.TODAS && normalizedQuery.isBlank() -> {
+                effectiveContinent != IptvContinent.ALL && (effectiveCategory == IptvCategory.TODAS || isSportsMode) && normalizedQuery.isBlank() -> {
+                    allCountries.filter { it.continent == effectiveContinent }.take(8)
+                }
+                effectiveContinent == IptvContinent.ALL && (effectiveCategory == IptvCategory.TODAS || isSportsMode) && normalizedQuery.isBlank() -> {
                     // Showcase representative countries across all 5 continents when browsing Global
                     val sampleCodes = listOf("GT", "MX", "US", "BR", "AR", "ES", "FR", "DE", "GB", "JP", "KR", "IN", "EG", "ZA", "AU")
                     allCountries.filter { it.code in sampleCodes }
@@ -167,38 +217,55 @@ class IptvPublicApiService(
                 resultsByUrl.putIfAbsent(countryItem.url, countryItem)
             }
 
-            // 3. Channels parsed directly from the targeted M3U (country, continent, or category)
-            val effectiveFilterQuery = if (targetCountryCode != null && matchedCountries.any {
+            // 3. Channels parsed directly from the targeted M3U (country, continent, or sports.m3u)
+            val effectiveFilterQuery = when {
+                targetCountryCode != null && matchedCountries.any {
                     normalizeText(it.spanishName).contains(normalizedQuery) || normalizeText(it.name).contains(normalizedQuery)
-                }
-            ) "" else normalizedQuery
+                } -> ""
+                isSportsQuery && targetCountryCode == null -> normalizedQuery
+                else -> normalizedQuery
+            }
 
-            categoryM3uChannels.take(180).forEach { ch ->
-                if (matchesChannelQuery(ch.name, ch.groupTitle, ch.country, ch.streamUrl, effectiveFilterQuery)) {
-                    val code = targetCountryCode ?: ch.country.ifBlank { defaultCountryCodeForCategory(category) }
-                    val countryName = allCountries.firstOrNull { it.code.equals(code, ignoreCase = true) }?.spanishName
-                        ?: PublicIptvDirectory.countrySpanishNames[code.uppercase()]
-                        ?: defaultCountryLabel
-                    resultsByUrl.putIfAbsent(
-                        ch.streamUrl,
-                        IptvSearchResult(
-                            id = ch.id,
-                            name = ch.name,
-                            url = ch.streamUrl,
-                            format = ch.format,
-                            countryCode = code,
-                            countryName = countryName,
-                            categories = listOf(ch.groupTitle),
-                            sourceName = "IPTV-org M3U ($countryName)",
-                            logoUrl = ch.logoUrl,
-                            userAgent = ch.userAgent,
-                            referrer = ch.referrer,
-                            isPlaylist = false,
-                            quality = ch.quality,
-                            isFavorite = favoriteUrls.contains(ch.streamUrl)
-                        )
+            val exactM3uMatches = categoryM3uChannels.filter { ch ->
+                matchesChannelQuery(ch.name, ch.groupTitle, ch.country, ch.streamUrl, effectiveFilterQuery)
+            }
+            // If user searches a broad sports network like "ESPN" or "deportes", show exact matches first,
+            // and if few exact public matches exist, supplement with authorized global sports channels
+            val m3uSelection = if (isSportsMode && exactM3uMatches.size < 15 && targetCountryCode == null && effectiveContinent == IptvContinent.ALL) {
+                (exactM3uMatches + categoryM3uChannels).distinctBy { it.streamUrl }.take(60)
+            } else {
+                exactM3uMatches.take(120)
+            }
+
+            m3uSelection.forEach { ch ->
+                val code = targetCountryCode ?: ch.country.ifBlank { defaultCountryCodeForCategory(effectiveCategory) }
+                val rawCountryName = allCountries.firstOrNull { it.code.equals(code, ignoreCase = true) }?.spanishName
+                    ?: PublicIptvDirectory.countrySpanishNames[code.uppercase()]
+                    ?: defaultCountryLabel
+                val flagPrefix = if (code.length == 2) "${PublicIptvDirectory.countryCodeToFlag(code)} " else ""
+                val countryName = "$flagPrefix$rawCountryName"
+                val continentTag = allCountries.firstOrNull { it.code.equals(code, ignoreCase = true) }?.continent
+                    ?.takeIf { it != IptvContinent.ALL }?.label
+                val cats = listOfNotNull(ch.groupTitle.ifBlank { if (isSportsMode) "Deportes" else "General" }, continentTag)
+                resultsByUrl.putIfAbsent(
+                    ch.streamUrl,
+                    IptvSearchResult(
+                        id = ch.id,
+                        name = ch.name,
+                        url = ch.streamUrl,
+                        format = ch.format,
+                        countryCode = code,
+                        countryName = countryName,
+                        categories = cats,
+                        sourceName = "IPTV-org M3U ($countryName)",
+                        logoUrl = ch.logoUrl,
+                        userAgent = ch.userAgent,
+                        referrer = ch.referrer,
+                        isPlaylist = false,
+                        quality = ch.quality,
+                        isFavorite = favoriteUrls.contains(ch.streamUrl)
                     )
-                }
+                )
             }
 
             // 4. Live streams from IPTV-org global JSON API across ALL countries & continents
@@ -207,10 +274,12 @@ class IptvPublicApiService(
                 val streams = cachedStreams
                 val regionCountrySets = continentRegions.associate { it.code to it.countryCodes }
                 val continentCounts = mutableMapOf<IptvContinent, Int>()
+                val exactMatchResults = mutableListOf<IptvSearchResult>()
+                val broadSportsResults = mutableListOf<IptvSearchResult>()
                 var addedFromApi = 0
 
                 for (stream in streams) {
-                    if (addedFromApi >= 72) break
+                    if (addedFromApi >= 140) break
                     val meta = stream.channelId?.let { channelsMap[it] }
                     if (meta?.isNsfw == true) continue
 
@@ -235,10 +304,13 @@ class IptvPublicApiService(
                         ?: cc.ifBlank { "Internacional" }
                     val cats = meta?.categories ?: emptyList()
 
-                    if (!matchesCategoryFilter(category, cc, cats)) continue
+                    if (!matchesCategoryFilter(effectiveCategory, cc, cats)) continue
 
-                    val matchesQuery = normalizedQuery.isBlank() ||
+                    val isExactQueryMatch = normalizedQuery.isBlank() ||
                         normalizeText(channelName).contains(normalizedQuery) ||
+                        (meta?.network != null && normalizeText(meta.network).contains(normalizedQuery)) ||
+                        (meta?.altNames?.any { normalizeText(it).contains(normalizedQuery) } == true) ||
+                        (stream.title != null && normalizeText(stream.title).contains(normalizedQuery)) ||
                         normalizeText(countryName).contains(normalizedQuery) ||
                         (matchedWorldCountry != null && normalizeText(matchedWorldCountry.name).contains(normalizedQuery)) ||
                         normalizeText(cc).contains(normalizedQuery) ||
@@ -249,25 +321,34 @@ class IptvPublicApiService(
                         normalizedQuery.contains("global") ||
                         normalizedQuery.contains("mundo")
 
-                    if (!matchesQuery) continue
+                    val isSportsFallback = isSportsMode &&
+                        cats.any { it.contains("sport", ignoreCase = true) }
 
-                    // When browsing Global with no query, balance channels across continents (max 8 per continent)
-                    if (normalizedQuery.isBlank() && effectiveContinent == IptvContinent.ALL && targetCountryCode == null && category == IptvCategory.TODAS) {
+                    if (!isExactQueryMatch && !isSportsFallback) continue
+
+                    // When browsing Global (or Global Sports) with no specific country/continent,
+                    // balance channels across ALL 5 continents (up to 10 per continent)
+                    val shouldBalanceContinents = effectiveContinent == IptvContinent.ALL &&
+                        targetCountryCode == null &&
+                        (normalizedQuery.isBlank() || (isSportsMode && !isExactQueryMatch))
+
+                    if (shouldBalanceContinents) {
                         val cCount = continentCounts[channelContinent] ?: 0
-                        if (cCount >= 8) continue
+                        if (cCount >= 10) continue
                         continentCounts[channelContinent] = cCount + 1
                     }
 
                     val qualityHint = stream.quality?.takeIf { it.isNotBlank() }
                         ?: M3uParser.extractQualityHint(channelName)
 
+                    val flagPrefix = if (cc.length == 2) "${PublicIptvDirectory.countryCodeToFlag(cc)} " else ""
                     val entry = IptvSearchResult(
                         id = M3uParser.stableId("stream:${stream.url}"),
                         name = channelName,
                         url = stream.url,
                         format = IptvFormat.fromUrl(stream.url),
                         countryCode = cc.ifBlank { "INT" },
-                        countryName = countryName,
+                        countryName = "$flagPrefix$countryName",
                         categories = (cats + listOfNotNull(channelContinent.takeIf { it != IptvContinent.ALL }?.label)).ifEmpty { listOf("general") },
                         sourceName = "IPTV-org Global API",
                         logoUrl = meta?.logo,
@@ -278,9 +359,13 @@ class IptvPublicApiService(
                         isFavorite = favoriteUrls.contains(stream.url)
                     )
                     if (!resultsByUrl.containsKey(entry.url)) {
-                        resultsByUrl[entry.url] = entry
+                        if (isExactQueryMatch) exactMatchResults.add(entry) else broadSportsResults.add(entry)
                         addedFromApi++
                     }
+                }
+
+                (exactMatchResults + broadSportsResults).forEach { entry ->
+                    resultsByUrl.putIfAbsent(entry.url, entry)
                 }
             }
 
@@ -295,16 +380,19 @@ class IptvPublicApiService(
             val sorted = finalResults
                 .sortedWith(
                     compareByDescending<IptvSearchResult> {
-                        normalizedQuery.isNotBlank() && normalizeText(it.name).contains(normalizedQuery)
+                        normalizedQuery.isNotBlank() && (
+                            normalizeText(it.name).contains(normalizedQuery) ||
+                                normalizeText(it.url).contains(normalizedQuery)
+                            )
                     }.thenByDescending {
                         targetCountryCode != null && it.countryCode.equals(targetCountryCode, ignoreCase = true) && it.isPlaylist
                     }.thenByDescending {
-                        it.isPlaylist && (normalizedQuery.isBlank() || normalizedQuery.contains("lista") || normalizedQuery.contains("m3u") || normalizedQuery.contains("global") || matchedCountries.isNotEmpty())
+                        it.isPlaylist && (normalizedQuery.isBlank() || normalizedQuery.contains("lista") || normalizedQuery.contains("m3u") || normalizedQuery.contains("global") || isSportsMode || matchedCountries.isNotEmpty())
                     }.thenByDescending {
                         it.quality != null
                     }
                 )
-                .take(40)
+                .take(60)
 
             Result.success(sorted)
         } catch (e: Exception) {
@@ -540,6 +628,8 @@ class IptvPublicApiService(
                 val categories = mutableListOf<String>()
                 var isNsfw = false
                 var logo: String? = null
+                var network: String? = null
+                val altNames = mutableListOf<String>()
 
                 reader.beginObject()
                 while (reader.hasNext()) {
@@ -547,11 +637,23 @@ class IptvPublicApiService(
                         "id" -> id = reader.nextStringOrNull().orEmpty()
                         "name" -> name = reader.nextStringOrNull().orEmpty()
                         "country" -> country = reader.nextStringOrNull().orEmpty()
+                        "network" -> network = reader.nextStringOrNull()
                         "is_nsfw" -> isNsfw = if (reader.peek() == JsonReader.Token.BOOLEAN) reader.nextBoolean() else {
                             reader.skipValue()
                             false
                         }
                         "logo" -> logo = reader.nextStringOrNull()
+                        "alt_names" -> {
+                            if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+                                reader.beginArray()
+                                while (reader.hasNext()) {
+                                    reader.nextStringOrNull()?.takeIf { it.isNotBlank() }?.let { altNames.add(it) }
+                                }
+                                reader.endArray()
+                            } else {
+                                reader.skipValue()
+                            }
+                        }
                         "categories" -> {
                             if (reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
                                 reader.beginArray()
@@ -568,7 +670,7 @@ class IptvPublicApiService(
                 }
                 reader.endObject()
                 if (id.isNotBlank() && !isNsfw) {
-                    map[id] = ApiChannelMeta(id, name, country, categories, false, logo)
+                    map[id] = ApiChannelMeta(id, name, country, categories, false, logo, network, altNames)
                 }
             }
             reader.endArray()
