@@ -11,10 +11,18 @@ import com.example.data.local.VexoraDatabase
 import com.example.data.local.VexoraSettings
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.IptvCategory
+import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
 import com.example.data.model.IptvSearchResult
 import com.example.data.model.ParsedM3uChannel
+import com.example.data.model.PlayableSourceOption
+import com.example.data.model.SeriesEpisode
+import com.example.data.model.UniversalContentType
+import com.example.data.model.UniversalSearchItem
 import com.example.data.model.VerificationStatus
+import com.example.data.model.WorldContinentEntry
+import com.example.data.model.WorldCountryEntry
+import com.example.data.network.PublicIptvDirectory
 import com.example.data.parser.M3uParser
 import com.example.data.repository.IptvRepository
 import kotlinx.coroutines.Job
@@ -32,6 +40,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 enum class VexoraSection(val title: String) {
+    SMART_SEARCH("Buscador"),
     HOME("Inicio"),
     LIVE_TV("TV en Vivo"),
     MOVIES("Películas"),
@@ -61,7 +70,15 @@ data class ActivePlaybackItem(
     val userAgent: String? = null,
     val referrer: String? = null,
     val quality: String? = null,
-    val logoUrl: String? = null
+    val logoUrl: String? = null,
+    val isLiveStream: Boolean = true
+)
+
+data class EpisodeSourcesLookupState(
+    val episode: SeriesEpisode,
+    val isSearching: Boolean = false,
+    val sources: List<PlayableSourceOption> = emptyList(),
+    val error: String? = null
 )
 
 data class PlaylistPreviewState(
@@ -73,9 +90,23 @@ data class PlaylistPreviewState(
 )
 
 data class VexoraUiState(
-    val currentSection: VexoraSection = VexoraSection.GENERATOR,
+    val currentSection: VexoraSection = VexoraSection.SMART_SEARCH,
+    // Seekee-inspired Universal Search state
+    val universalQuery: String = "",
+    val universalFilter: UniversalContentType = UniversalContentType.ALL,
+    val isUniversalSearching: Boolean = false,
+    val universalSearchError: String? = null,
+    val universalResults: List<UniversalSearchItem> = emptyList(),
+    val selectedUniversalItem: UniversalSearchItem? = null,
+    val episodeLookup: EpisodeSourcesLookupState? = null,
+    // Classic IPTV Generator & Global Explorer state
     val searchQuery: String = "",
     val selectedCategory: IptvCategory = IptvCategory.TODAS,
+    val selectedContinent: IptvContinent = IptvContinent.ALL,
+    val selectedCountry: WorldCountryEntry? = null,
+    val worldCountries: List<WorldCountryEntry> = PublicIptvDirectory.fallbackWorldCountries,
+    val worldContinents: List<WorldContinentEntry> = emptyList(),
+    val showWorldCountryPicker: Boolean = false,
     val sortOption: IptvSortOption = IptvSortOption.ACTIVE_FIRST,
     val formatFilter: IptvFormatFilter = IptvFormatFilter.ALL,
     val isSearching: Boolean = false,
@@ -131,6 +162,7 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
     private var searchJob: Job? = null
+    private var universalSearchJob: Job? = null
     private var batchVerifyJob: Job? = null
     private var liveVerifyJob: Job? = null
 
@@ -141,6 +173,9 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { state ->
                     state.copy(
                         results = state.results.map { it.copy(isFavorite = urls.contains(it.url)) },
+                        universalResults = state.universalResults.map {
+                            it.copy(isFavorite = it.primaryStreamUrl != null && urls.contains(it.primaryStreamUrl))
+                        },
                         selectedInfoResult = state.selectedInfoResult?.let {
                             it.copy(isFavorite = urls.contains(it.url))
                         }
@@ -148,6 +183,16 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+        viewModelScope.launch {
+            val (continents, countries) = repository.getWorldDirectory()
+            _uiState.update {
+                it.copy(
+                    worldContinents = continents,
+                    worldCountries = if (countries.isNotEmpty()) countries else it.worldCountries
+                )
+            }
+        }
+        performUniversalSearch(forceRefresh = false)
         performSearch(forceRefresh = false)
     }
 
@@ -163,19 +208,261 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             VexoraSection.MOVIES -> {
-                loadLiveChannelsFromEndpoint(
-                    title = "Películas y Cine en Vivo",
-                    url = "https://iptv-org.github.io/iptv/categories/movies.m3u"
-                )
+                _uiState.update {
+                    it.copy(
+                        currentSection = VexoraSection.SMART_SEARCH,
+                        universalFilter = UniversalContentType.MOVIES
+                    )
+                }
+                performUniversalSearch(forceRefresh = false)
             }
             VexoraSection.SERIES -> {
-                loadLiveChannelsFromEndpoint(
-                    title = "Series y Entretenimiento",
-                    url = "https://iptv-org.github.io/iptv/categories/series.m3u"
-                )
+                _uiState.update {
+                    it.copy(
+                        currentSection = VexoraSection.SMART_SEARCH,
+                        universalFilter = UniversalContentType.SERIES
+                    )
+                }
+                performUniversalSearch(forceRefresh = false)
             }
             else -> Unit
         }
+    }
+
+    fun updateUniversalQuery(query: String) {
+        _uiState.update { it.copy(universalQuery = query) }
+    }
+
+    fun selectUniversalFilter(filter: UniversalContentType) {
+        _uiState.update { it.copy(universalFilter = filter) }
+        performUniversalSearch(forceRefresh = false)
+    }
+
+    fun performUniversalSearch(forceRefresh: Boolean = false) {
+        universalSearchJob?.cancel()
+        val query = _uiState.value.universalQuery
+        val filter = _uiState.value.universalFilter
+        val continent = _uiState.value.selectedContinent
+        val countryCode = _uiState.value.selectedCountry?.code
+        val favs = favorites.value.map { it.url }.toSet()
+
+        universalSearchJob = viewModelScope.launch {
+            if (query.isNotBlank()) {
+                repository.saveSearchQuery(query)
+            }
+            _uiState.update {
+                it.copy(
+                    isUniversalSearching = true,
+                    universalSearchError = null
+                )
+            }
+            val result = repository.searchUniversalContent(
+                query = query,
+                filter = filter,
+                favoriteUrls = favs,
+                continent = continent,
+                countryCode = countryCode,
+                forceRefresh = forceRefresh
+            )
+            result.fold(
+                onSuccess = { items ->
+                    _uiState.update {
+                        it.copy(
+                            isUniversalSearching = false,
+                            universalResults = items,
+                            universalSearchError = null
+                        )
+                    }
+                    // Auto-verify direct IPTV stream items if enabled
+                    if (settings.value.autoVerifyResults) {
+                        val directStreams = items.filter { it.primaryStreamUrl != null && it.format != IptvFormat.M3U }.take(10)
+                        directStreams.forEach { streamItem ->
+                            launch { verifyUniversalItem(streamItem) }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isUniversalSearching = false,
+                            universalSearchError = err.message ?: "Error al buscar contenido en fuentes públicas."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun openUniversalDetail(item: UniversalSearchItem) {
+        _uiState.update {
+            it.copy(
+                selectedUniversalItem = item.copy(isLoadingDetails = true),
+                episodeLookup = null
+            )
+        }
+        viewModelScope.launch {
+            val timeout = settings.value.verificationTimeoutSeconds
+            val resolved = repository.resolveUniversalItemDetails(item, timeoutSeconds = timeout)
+            _uiState.update { state ->
+                val updatedList = state.universalResults.map { current ->
+                    if (current.id == item.id) resolved else current
+                }
+                state.copy(
+                    universalResults = updatedList,
+                    selectedUniversalItem = if (state.selectedUniversalItem?.id == item.id) resolved else state.selectedUniversalItem
+                )
+            }
+        }
+    }
+
+    fun closeUniversalDetail() {
+        _uiState.update { it.copy(selectedUniversalItem = null, episodeLookup = null) }
+    }
+
+    fun verifyUniversalItem(item: UniversalSearchItem) {
+        viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(
+                    universalResults = state.universalResults.map {
+                        if (it.id == item.id) it.copy(
+                            verificationStatus = VerificationStatus.VERIFYING,
+                            verificationDetail = "Verificando disponibilidad real..."
+                        ) else it
+                    }
+                )
+            }
+            val timeout = settings.value.verificationTimeoutSeconds
+            val resolved = repository.resolveUniversalItemDetails(item, timeoutSeconds = timeout)
+            _uiState.update { state ->
+                state.copy(
+                    universalResults = state.universalResults.map {
+                        if (it.id == item.id) resolved else it
+                    },
+                    selectedUniversalItem = if (state.selectedUniversalItem?.id == item.id) resolved else state.selectedUniversalItem
+                )
+            }
+        }
+    }
+
+    fun playUniversalItem(item: UniversalSearchItem) {
+        if (item.format == IptvFormat.M3U && item.primaryStreamUrl != null) {
+            openPlaylistPreview(item.title, item.primaryStreamUrl, item.countryName)
+            return
+        }
+        val activeSource = item.playableSources.firstOrNull {
+            !it.isPlaylist && it.verificationStatus == VerificationStatus.ACTIVE
+        } ?: item.playableSources.firstOrNull { !it.isPlaylist }
+
+        if (activeSource != null) {
+            playPlayableSource(
+                title = item.title,
+                subtitle = item.subtitle,
+                posterUrl = item.posterUrl,
+                source = activeSource
+            )
+            return
+        }
+
+        // Need to resolve Archive.org / NASA / TVMaze first
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedUniversalItem = item.copy(isLoadingDetails = true),
+                    episodeLookup = null
+                )
+            }
+            val timeout = settings.value.verificationTimeoutSeconds
+            val resolved = repository.resolveUniversalItemDetails(item, timeoutSeconds = timeout)
+            _uiState.update { state ->
+                state.copy(
+                    universalResults = state.universalResults.map { if (it.id == item.id) resolved else it },
+                    selectedUniversalItem = resolved
+                )
+            }
+            val playable = resolved.playableSources.firstOrNull {
+                !it.isPlaylist && it.verificationStatus == VerificationStatus.ACTIVE
+            } ?: resolved.playableSources.firstOrNull { !it.isPlaylist }
+
+            if (playable != null && item.contentType != UniversalContentType.SERIES) {
+                playPlayableSource(
+                    title = resolved.title,
+                    subtitle = resolved.subtitle,
+                    posterUrl = resolved.posterUrl,
+                    source = playable
+                )
+            }
+        }
+    }
+
+    fun playPlayableSource(
+        title: String,
+        subtitle: String,
+        posterUrl: String?,
+        source: PlayableSourceOption
+    ) {
+        if (source.isPlaylist || source.format == IptvFormat.M3U) {
+            openPlaylistPreview(title, source.url, subtitle)
+            return
+        }
+        val playback = ActivePlaybackItem(
+            title = title,
+            url = source.url,
+            subtitle = "$subtitle • ${source.format.badge}" + (source.quality?.let { " • $it" } ?: ""),
+            userAgent = source.userAgent,
+            referrer = source.referrer,
+            quality = source.quality,
+            logoUrl = posterUrl,
+            isLiveStream = source.isLiveStream
+        )
+        recordPlayback(playback)
+        _uiState.update {
+            it.copy(
+                activePlayback = playback,
+                playbackQueue = listOf(playback),
+                currentPlaybackIndex = 0
+            )
+        }
+    }
+
+    fun searchEpisodeSources(seriesTitle: String, episode: SeriesEpisode) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    episodeLookup = EpisodeSourcesLookupState(
+                        episode = episode,
+                        isSearching = true
+                    )
+                )
+            }
+            val timeout = settings.value.verificationTimeoutSeconds
+            val sources = repository.searchAuthorizedEpisodeSources(
+                seriesTitle = seriesTitle,
+                episode = episode,
+                timeoutSeconds = timeout
+            )
+            _uiState.update {
+                it.copy(
+                    episodeLookup = EpisodeSourcesLookupState(
+                        episode = episode,
+                        isSearching = false,
+                        sources = sources,
+                        error = if (sources.isEmpty()) {
+                            "No se encontraron fuentes públicas gratuitas abiertas para este episodio."
+                        } else null
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleFavoriteUniversal(item: UniversalSearchItem) {
+        if (item.primaryStreamUrl == null) {
+            _uiState.update {
+                it.copy(statusBannerMessage = "Abre la ficha para resolver una URL reproducible antes de guardar en favoritos")
+            }
+            return
+        }
+        viewModelScope.launch { repository.toggleFavoriteUniversal(item) }
     }
 
     fun updateSearchQuery(query: String) {
@@ -185,6 +472,47 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
     fun selectCategory(category: IptvCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
         performSearch(forceRefresh = false)
+    }
+
+    fun selectContinent(continent: IptvContinent) {
+        _uiState.update {
+            it.copy(
+                selectedContinent = continent,
+                selectedCountry = null
+            )
+        }
+        if (_uiState.value.currentSection == VexoraSection.SMART_SEARCH ||
+            _uiState.value.currentSection == VexoraSection.MOVIES ||
+            _uiState.value.currentSection == VexoraSection.SERIES
+        ) {
+            performUniversalSearch(forceRefresh = false)
+        }
+        performSearch(forceRefresh = false)
+    }
+
+    fun selectWorldCountry(country: WorldCountryEntry?) {
+        _uiState.update {
+            it.copy(
+                selectedCountry = country,
+                selectedContinent = country?.continent ?: it.selectedContinent,
+                showWorldCountryPicker = false
+            )
+        }
+        if (_uiState.value.currentSection == VexoraSection.SMART_SEARCH ||
+            _uiState.value.currentSection == VexoraSection.MOVIES ||
+            _uiState.value.currentSection == VexoraSection.SERIES
+        ) {
+            performUniversalSearch(forceRefresh = false)
+        }
+        performSearch(forceRefresh = false)
+    }
+
+    fun openWorldCountryPicker() {
+        _uiState.update { it.copy(showWorldCountryPicker = true) }
+    }
+
+    fun closeWorldCountryPicker() {
+        _uiState.update { it.copy(showWorldCountryPicker = false) }
     }
 
     fun selectSortOption(option: IptvSortOption) {
@@ -201,6 +529,8 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
 
         val query = _uiState.value.searchQuery
         val category = _uiState.value.selectedCategory
+        val continent = _uiState.value.selectedContinent
+        val countryCode = _uiState.value.selectedCountry?.code
         val favs = favorites.value.map { it.url }.toSet()
 
         searchJob = viewModelScope.launch {
@@ -222,6 +552,8 @@ class VexoraViewModel(application: Application) : AndroidViewModel(application) 
                 query = query,
                 category = category,
                 favoriteUrls = favs,
+                continent = continent,
+                countryCode = countryCode,
                 forceRefresh = forceRefresh
             )
 

@@ -77,7 +77,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Close
 import com.example.data.model.IptvCategory
+import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
 import com.example.data.model.IptvSearchResult
 import com.example.data.model.VerificationStatus
@@ -109,6 +111,9 @@ fun GeneratorScreen(
     recentSearches: List<com.example.data.local.SearchHistoryEntity>,
     onQueryChange: (String) -> Unit,
     onCategorySelected: (IptvCategory) -> Unit,
+    onContinentSelected: (IptvContinent) -> Unit,
+    onOpenCountryPicker: () -> Unit,
+    onClearSelectedCountry: () -> Unit,
     onSortOptionSelected: (IptvSortOption) -> Unit,
     onFormatFilterSelected: (IptvFormatFilter) -> Unit,
     onSearchSubmit: (forceRefresh: Boolean) -> Unit,
@@ -355,6 +360,88 @@ fun GeneratorScreen(
                         category = category,
                         selected = category == uiState.selectedCategory,
                         onClick = { onCategorySelected(category) }
+                    )
+                }
+            }
+        }
+
+        // 3b. Global Continents & World Country Picker Strip
+        item(key = "global_continents") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val activeCountry = uiState.selectedCountry
+                FilterChip(
+                    selected = activeCountry != null,
+                    onClick = onOpenCountryPicker,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (activeCountry != null) {
+                                "${activeCountry.flag} ${activeCountry.spanishName}"
+                            } else {
+                                "Países (${uiState.worldCountries.size})"
+                            },
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    trailingIcon = if (activeCountry != null) {
+                        {
+                            IconButton(onClick = onClearSelectedCountry) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Quitar filtro de país",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = VexoraCyanGlow.copy(alpha = 0.24f),
+                        selectedLabelColor = VexoraCyanGlow,
+                        selectedLeadingIconColor = VexoraCyanGlow,
+                        selectedTrailingIconColor = VexoraCyanGlow,
+                        containerColor = VexoraSurfaceElevated,
+                        labelColor = VexoraCyanGlow,
+                        iconColor = VexoraCyanGlow
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .focusable()
+                        .testTag("btn_open_world_country_picker")
+                )
+
+                IptvContinent.entries.forEach { continent ->
+                    val selected = activeCountry == null && uiState.selectedContinent == continent
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onContinentSelected(continent) },
+                        label = {
+                            Text(
+                                text = continent.label,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = VexoraNeonViolet.copy(alpha = 0.34f),
+                            selectedLabelColor = Color.White,
+                            containerColor = VexoraSurface,
+                            labelColor = VexoraTextSecondary
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .focusable()
+                            .testTag("continent_chip_${continent.name.lowercase()}")
                     )
                 }
             }

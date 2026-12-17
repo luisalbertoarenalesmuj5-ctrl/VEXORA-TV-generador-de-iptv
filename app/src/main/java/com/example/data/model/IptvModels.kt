@@ -11,10 +11,38 @@ enum class IptvCategory(val label: String) {
     INTERNACIONAL("Internacional")
 }
 
+enum class IptvContinent(val label: String, val regionCode: String?) {
+    ALL("Todo el Mundo", null),
+    AMERICAS("América", "AMER"),
+    EUROPE("Europa", "EUR"),
+    ASIA("Asia", "ASIA"),
+    AFRICA("África", "AFR"),
+    OCEANIA("Oceanía", "OCE")
+}
+
+data class WorldCountryEntry(
+    val code: String,
+    val name: String,
+    val spanishName: String,
+    val flag: String,
+    val continent: IptvContinent,
+    val m3uUrl: String
+)
+
+data class WorldContinentEntry(
+    val code: String,
+    val name: String,
+    val spanishName: String,
+    val countryCodes: Set<String>,
+    val m3uUrl: String
+)
+
 enum class IptvFormat(val badge: String) {
     M3U("M3U"),
     M3U8("M3U8"),
     MPD("DASH"),
+    MP4("MP4"),
+    WEBM("WEBM"),
     STREAM("STREAM");
 
     companion object {
@@ -24,8 +52,11 @@ enum class IptvFormat(val badge: String) {
                 clean.endsWith(".m3u8") -> M3U8
                 clean.endsWith(".m3u") -> M3U
                 clean.endsWith(".mpd") -> MPD
+                clean.endsWith(".mp4") || clean.endsWith(".m4v") -> MP4
+                clean.endsWith(".webm") -> WEBM
                 clean.contains("m3u8") -> M3U8
                 clean.contains("m3u") -> M3U
+                clean.contains(".mp4") -> MP4
                 else -> STREAM
             }
         }

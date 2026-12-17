@@ -118,7 +118,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         NeonGlowButton(
-                            text = "IR AL GENERADOR IPTV",
+                            text = "BUSCADOR INTELIGENTE",
                             icon = Icons.Filled.Search,
                             onClick = onNavigateToGenerator,
                             modifier = Modifier.testTag("home_btn_generator")

@@ -1,8 +1,10 @@
 package com.example.data.network
 
 import com.example.data.model.IptvCategory
+import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
 import com.example.data.model.IptvSearchResult
+import com.example.data.model.WorldCountryEntry
 import com.example.data.parser.M3uParser
 
 object PublicIptvDirectory {
@@ -14,18 +16,100 @@ object PublicIptvDirectory {
         val countryName: String,
         val categories: List<String>,
         val appCategories: Set<IptvCategory>,
+        val continent: IptvContinent,
         val sourceName: String
     )
 
     // Real, strictly public and authorized open-source IPTV repositories (IPTV-org & Free-TV)
     val authorizedPlaylists: List<PublicSourceEntry> = listOf(
         PublicSourceEntry(
+            name = "IPTV-org Índice Global Completo (Todo el Mundo)",
+            url = "https://iptv-org.github.io/iptv/index.m3u",
+            countryCode = "GLOBAL",
+            countryName = "Global (Todo el Mundo)",
+            categories = listOf("global", "mundo", "internacional", "todas", "continentes"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Free-TV Global Public Playlist (M3U8)",
+            url = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+            countryCode = "GLOBAL",
+            countryName = "Global (Todo el Mundo)",
+            categories = listOf("global", "mundo", "internacional", "free-tv"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
+            sourceName = "Free-TV GitHub Public"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV Español / Latinoamérica",
+            url = "https://iptv-org.github.io/iptv/languages/spa.m3u",
+            countryCode = "LATAM",
+            countryName = "Latinoamérica",
+            categories = listOf("latinoamerica", "espanol", "america", "general"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
+            continent = IptvContinent.AMERICAS,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV Europa (Región EUR)",
+            url = "https://iptv-org.github.io/iptv/regions/eur.m3u",
+            countryCode = "EUR",
+            countryName = "Europa",
+            categories = listOf("europa", "europe", "internacional"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.EUROPE,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV Asia (Región ASIA)",
+            url = "https://iptv-org.github.io/iptv/regions/asia.m3u",
+            countryCode = "ASIA",
+            countryName = "Asia",
+            categories = listOf("asia", "internacional"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ASIA,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV África (Región AFR)",
+            url = "https://iptv-org.github.io/iptv/regions/afr.m3u",
+            countryCode = "AFR",
+            countryName = "África",
+            categories = listOf("africa", "internacional"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.AFRICA,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV América (Región AMER)",
+            url = "https://iptv-org.github.io/iptv/regions/amer.m3u",
+            countryCode = "AMER",
+            countryName = "América",
+            categories = listOf("america", "americas", "latam", "norteamerica"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.AMERICAS,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
+            name = "Lista IPTV Oceanía (Región OCE)",
+            url = "https://iptv-org.github.io/iptv/regions/oce.m3u",
+            countryCode = "OCE",
+            countryName = "Oceanía",
+            categories = listOf("oceania", "australia", "internacional"),
+            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.OCEANIA,
+            sourceName = "IPTV-org Public M3U"
+        ),
+        PublicSourceEntry(
             name = "Lista IPTV Guatemala (Oficial Pública)",
             url = "https://iptv-org.github.io/iptv/countries/gt.m3u",
             countryCode = "GT",
             countryName = "Guatemala",
-            categories = listOf("general", "latam", "guatemala"),
+            categories = listOf("general", "latam", "guatemala", "america"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.GUATEMALA, IptvCategory.LATINOAMERICA),
+            continent = IptvContinent.AMERICAS,
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
@@ -33,161 +117,49 @@ object PublicIptvDirectory {
             url = "https://iptv-org.github.io/iptv/countries/mx.m3u",
             countryCode = "MX",
             countryName = "México",
-            categories = listOf("general", "latam", "mexico"),
+            categories = listOf("general", "latam", "mexico", "america"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.MEXICO, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Español / Latinoamérica",
-            url = "https://iptv-org.github.io/iptv/languages/spa.m3u",
-            countryCode = "LATAM",
-            countryName = "Latinoamérica",
-            categories = listOf("latinoamerica", "espanol", "general"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
+            continent = IptvContinent.AMERICAS,
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
             name = "Lista IPTV Deportes en Vivo",
             url = "https://iptv-org.github.io/iptv/categories/sports.m3u",
-            countryCode = "INT",
+            countryCode = "GLOBAL",
             countryName = "Internacional",
-            categories = listOf("sports", "deportes"),
+            categories = listOf("sports", "deportes", "global"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.DEPORTES, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
             name = "Lista IPTV Películas y Cine",
             url = "https://iptv-org.github.io/iptv/categories/movies.m3u",
-            countryCode = "INT",
+            countryCode = "GLOBAL",
             countryName = "Internacional",
-            categories = listOf("movies", "peliculas", "cine"),
+            categories = listOf("movies", "peliculas", "cine", "global"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.PELICULAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
             name = "Lista IPTV Series y Entretenimiento",
             url = "https://iptv-org.github.io/iptv/categories/series.m3u",
-            countryCode = "INT",
+            countryCode = "GLOBAL",
             countryName = "Internacional",
-            categories = listOf("series", "entretenimiento"),
+            categories = listOf("series", "entretenimiento", "global"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.SERIES, IptvCategory.INTERNACIONAL),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Entretenimiento General",
-            url = "https://iptv-org.github.io/iptv/categories/entertainment.m3u",
-            countryCode = "INT",
-            countryName = "Internacional",
-            categories = listOf("entertainment", "series", "entretenimiento"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.SERIES, IptvCategory.INTERNACIONAL),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Colombia (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/co.m3u",
-            countryCode = "CO",
-            countryName = "Colombia",
-            categories = listOf("latam", "colombia"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Argentina (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/ar.m3u",
-            countryCode = "AR",
-            countryName = "Argentina",
-            categories = listOf("latam", "argentina"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Chile (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/cl.m3u",
-            countryCode = "CL",
-            countryName = "Chile",
-            categories = listOf("latam", "chile"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Perú (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/pe.m3u",
-            countryCode = "PE",
-            countryName = "Perú",
-            categories = listOf("latam", "peru"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV El Salvador (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/sv.m3u",
-            countryCode = "SV",
-            countryName = "El Salvador",
-            categories = listOf("latam", "el salvador"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Honduras (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/hn.m3u",
-            countryCode = "HN",
-            countryName = "Honduras",
-            categories = listOf("latam", "honduras"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Costa Rica (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/cr.m3u",
-            countryCode = "CR",
-            countryName = "Costa Rica",
-            categories = listOf("latam", "costa rica"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.LATINOAMERICA),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV España (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/es.m3u",
-            countryCode = "ES",
-            countryName = "España",
-            categories = listOf("internacional", "espana"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Lista IPTV Estados Unidos (Pública)",
-            url = "https://iptv-org.github.io/iptv/countries/us.m3u",
-            countryCode = "US",
-            countryName = "Estados Unidos",
-            categories = listOf("internacional", "usa"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
             sourceName = "IPTV-org Public M3U"
         ),
         PublicSourceEntry(
             name = "Lista IPTV Noticias Internacionales",
             url = "https://iptv-org.github.io/iptv/categories/news.m3u",
-            countryCode = "INT",
+            countryCode = "GLOBAL",
             countryName = "Internacional",
-            categories = listOf("news", "noticias", "internacional"),
+            categories = listOf("news", "noticias", "internacional", "global"),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
-            sourceName = "IPTV-org Public M3U"
-        ),
-        PublicSourceEntry(
-            name = "Free-TV Global Public Playlist (M3U8)",
-            url = "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
-            countryCode = "INT",
-            countryName = "Internacional",
-            categories = listOf("global", "internacional", "free-tv"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
-            sourceName = "Free-TV GitHub Public"
-        ),
-        PublicSourceEntry(
-            name = "IPTV-org Índice Global Completo",
-            url = "https://iptv-org.github.io/iptv/index.m3u",
-            countryCode = "INT",
-            countryName = "Internacional",
-            categories = listOf("global", "internacional", "todas"),
-            appCategories = setOf(IptvCategory.TODAS, IptvCategory.INTERNACIONAL),
+            continent = IptvContinent.ALL,
             sourceName = "IPTV-org Public M3U"
         )
     )
@@ -197,38 +169,104 @@ object PublicIptvDirectory {
         "EC", "SV", "HN", "NI", "PA", "PY", "PE", "PR", "UY", "VE"
     )
 
-    val countrySpanishNames = mapOf(
-        "GT" to "Guatemala",
-        "MX" to "México",
-        "AR" to "Argentina",
-        "BO" to "Bolivia",
-        "CL" to "Chile",
-        "CO" to "Colombia",
-        "CR" to "Costa Rica",
-        "CU" to "Cuba",
-        "DO" to "República Dominicana",
-        "EC" to "Ecuador",
-        "SV" to "El Salvador",
-        "HN" to "Honduras",
-        "NI" to "Nicaragua",
-        "PA" to "Panamá",
-        "PY" to "Paraguay",
-        "PE" to "Perú",
-        "PR" to "Puerto Rico",
-        "UY" to "Uruguay",
-        "VE" to "Venezuela",
-        "ES" to "España",
-        "US" to "Estados Unidos",
-        "GB" to "Reino Unido",
-        "FR" to "Francia",
-        "DE" to "Alemania",
-        "IT" to "Italia",
-        "BR" to "Brasil",
-        "CA" to "Canadá",
-        "JP" to "Japón",
-        "INT" to "Internacional",
-        "LATAM" to "Latinoamérica"
+    val americasCountryCodes = latamCountryCodes + setOf(
+        "US", "CA", "BR", "BZ", "GY", "SR", "HT", "JM", "TT", "BS", "BB", "AW", "CW", "GF"
     )
+
+    val europeCountryCodes = setOf(
+        "ES", "FR", "DE", "IT", "GB", "UK", "PT", "NL", "BE", "CH", "AT", "SE", "NO", "DK",
+        "FI", "PL", "CZ", "SK", "HU", "RO", "BG", "GR", "IE", "IS", "UA", "RU", "BY", "RS",
+        "HR", "SI", "BA", "ME", "MK", "AL", "LT", "LV", "EE", "MD", "LU", "MT", "CY", "AD", "MC", "SM", "VA"
+    )
+
+    val asiaCountryCodes = setOf(
+        "JP", "KR", "KP", "CN", "TW", "HK", "MO", "IN", "PK", "BD", "LK", "NP", "ID", "MY",
+        "SG", "TH", "VN", "PH", "MM", "KH", "LA", "BN", "MN", "KZ", "UZ", "TM", "KG", "TJ",
+        "AF", "IR", "IQ", "SA", "AE", "QA", "KW", "BH", "OM", "YE", "JO", "LB", "SY", "IL",
+        "PS", "TR", "GE", "AM", "AZ"
+    )
+
+    val africaCountryCodes = setOf(
+        "EG", "MA", "DZ", "TN", "LY", "ZA", "NG", "KE", "GH", "ET", "TZ", "UG", "SN", "CI",
+        "CM", "AO", "MZ", "ZW", "ZM", "BW", "NA", "SD", "SS", "SO", "RW", "BI", "CD", "CG",
+        "GA", "GN", "ML", "NE", "BF", "TD", "MR", "MG", "MU", "SC", "CV", "BJ", "TG", "SL", "LR", "GM"
+    )
+
+    val oceaniaCountryCodes = setOf(
+        "AU", "NZ", "FJ", "PG", "SB", "VU", "WS", "TO", "KI", "FM", "PW", "MH", "NR", "TV", "NC", "PF", "GU"
+    )
+
+    val countrySpanishNames = mapOf(
+        // Americas
+        "GT" to "Guatemala", "MX" to "México", "AR" to "Argentina", "BO" to "Bolivia",
+        "CL" to "Chile", "CO" to "Colombia", "CR" to "Costa Rica", "CU" to "Cuba",
+        "DO" to "República Dominicana", "EC" to "Ecuador", "SV" to "El Salvador",
+        "HN" to "Honduras", "NI" to "Nicaragua", "PA" to "Panamá", "PY" to "Paraguay",
+        "PE" to "Perú", "PR" to "Puerto Rico", "UY" to "Uruguay", "VE" to "Venezuela",
+        "US" to "Estados Unidos", "CA" to "Canadá", "BR" to "Brasil", "BZ" to "Belice",
+        "HT" to "Haití", "JM" to "Jamaica", "TT" to "Trinidad y Tobago",
+        // Europe
+        "ES" to "España", "GB" to "Reino Unido", "FR" to "Francia", "DE" to "Alemania",
+        "IT" to "Italia", "PT" to "Portugal", "NL" to "Países Bajos", "BE" to "Bélgica",
+        "CH" to "Suiza", "AT" to "Austria", "SE" to "Suecia", "NO" to "Noruega",
+        "DK" to "Dinamarca", "FI" to "Finlandia", "PL" to "Polonia", "CZ" to "Chequia",
+        "SK" to "Eslovaquia", "HU" to "Hungría", "RO" to "Rumanía", "BG" to "Bulgaria",
+        "GR" to "Grecia", "IE" to "Irlanda", "IS" to "Islandia", "UA" to "Ucrania",
+        "RU" to "Rusia", "RS" to "Serbia", "HR" to "Croacia", "SI" to "Eslovenia",
+        "LU" to "Luxemburgo", "AL" to "Albania", "RO" to "Rumanía",
+        // Asia
+        "JP" to "Japón", "KR" to "Corea del Sur", "CN" to "China", "TW" to "Taiwán",
+        "HK" to "Hong Kong", "IN" to "India", "PK" to "Pakistán", "ID" to "Indonesia",
+        "TH" to "Tailandia", "VN" to "Vietnam", "PH" to "Filipinas", "MY" to "Malasia",
+        "SG" to "Singapur", "TR" to "Turquía", "SA" to "Arabia Saudita",
+        "AE" to "Emiratos Árabes Unidos", "QA" to "Catar", "IL" to "Israel", "IR" to "Irán",
+        "IQ" to "Irak", "KZ" to "Kazajistán", "BD" to "Bangladés", "NP" to "Nepal",
+        // Africa
+        "EG" to "Egipto", "MA" to "Marruecos", "DZ" to "Argelia", "TN" to "Túnez",
+        "ZA" to "Sudáfrica", "NG" to "Nigeria", "KE" to "Kenia", "GH" to "Ghana",
+        "ET" to "Etiopía", "SN" to "Senegal", "CM" to "Camerún", "AO" to "Angola",
+        "TZ" to "Tanzania", "CI" to "Costa de Marfil", "LY" to "Libia",
+        // Oceania
+        "AU" to "Australia", "NZ" to "Nueva Zelanda", "FJ" to "Fiyi", "PG" to "Papúa Nueva Guinea",
+        // Regions
+        "INT" to "Internacional", "GLOBAL" to "Global", "LATAM" to "Latinoamérica"
+    )
+
+    val fallbackWorldCountries: List<WorldCountryEntry> by lazy {
+        countrySpanishNames
+            .filterKeys { it.length == 2 }
+            .map { (code, spanish) ->
+                WorldCountryEntry(
+                    code = code,
+                    name = spanish,
+                    spanishName = spanish,
+                    flag = countryCodeToFlag(code),
+                    continent = continentForCountryCode(code),
+                    m3uUrl = "https://iptv-org.github.io/iptv/countries/${code.lowercase()}.m3u"
+                )
+            }
+            .sortedBy { it.spanishName }
+    }
+
+    fun continentForCountryCode(code: String): IptvContinent {
+        val upper = code.uppercase()
+        return when (upper) {
+            in americasCountryCodes -> IptvContinent.AMERICAS
+            in europeCountryCodes -> IptvContinent.EUROPE
+            in asiaCountryCodes -> IptvContinent.ASIA
+            in africaCountryCodes -> IptvContinent.AFRICA
+            in oceaniaCountryCodes -> IptvContinent.OCEANIA
+            else -> IptvContinent.ALL
+        }
+    }
+
+    fun countryCodeToFlag(code: String): String {
+        val upper = code.uppercase()
+        if (upper.length != 2 || !upper.all { it in 'A'..'Z' }) return "🌐"
+        val first = Character.codePointAt(upper, 0) - 'A'.code + 0x1F1E6
+        val second = Character.codePointAt(upper, 1) - 'A'.code + 0x1F1E6
+        return String(Character.toChars(first)) + String(Character.toChars(second))
+    }
 
     fun toSearchResult(entry: PublicSourceEntry, favoriteUrls: Set<String>): IptvSearchResult {
         return IptvSearchResult(
@@ -246,14 +284,47 @@ object PublicIptvDirectory {
         )
     }
 
-    fun m3uEndpointForCategory(category: IptvCategory): String = when (category) {
-        IptvCategory.TODAS -> "https://iptv-org.github.io/iptv/languages/spa.m3u"
-        IptvCategory.LATINOAMERICA -> "https://iptv-org.github.io/iptv/languages/spa.m3u"
-        IptvCategory.GUATEMALA -> "https://iptv-org.github.io/iptv/countries/gt.m3u"
-        IptvCategory.MEXICO -> "https://iptv-org.github.io/iptv/countries/mx.m3u"
-        IptvCategory.DEPORTES -> "https://iptv-org.github.io/iptv/categories/sports.m3u"
-        IptvCategory.PELICULAS -> "https://iptv-org.github.io/iptv/categories/movies.m3u"
-        IptvCategory.SERIES -> "https://iptv-org.github.io/iptv/categories/series.m3u"
-        IptvCategory.INTERNACIONAL -> "https://iptv-org.github.io/iptv/categories/news.m3u"
+    fun countryToPlaylistResult(country: WorldCountryEntry, favoriteUrls: Set<String>): IptvSearchResult {
+        val label = if (country.spanishName.equals(country.name, ignoreCase = true)) {
+            country.spanishName
+        } else {
+            "${country.spanishName} (${country.name})"
+        }
+        return IptvSearchResult(
+            id = M3uParser.stableId("country:${country.code}"),
+            name = "${country.flag} Lista IPTV $label",
+            url = country.m3uUrl,
+            format = IptvFormat.M3U,
+            countryCode = country.code,
+            countryName = country.spanishName,
+            categories = listOf(country.continent.label, country.code, "M3U País"),
+            sourceName = "IPTV-org Global Countries",
+            isPlaylist = true,
+            verificationDetail = "Lista oficial pública de ${country.spanishName} (${country.continent.label})",
+            isFavorite = favoriteUrls.contains(country.m3uUrl)
+        )
+    }
+
+    fun m3uEndpointForCategory(category: IptvCategory, continent: IptvContinent = IptvContinent.ALL): String {
+        if (continent != IptvContinent.ALL && category == IptvCategory.TODAS) {
+            return when (continent) {
+                IptvContinent.AMERICAS -> "https://iptv-org.github.io/iptv/regions/amer.m3u"
+                IptvContinent.EUROPE -> "https://iptv-org.github.io/iptv/regions/eur.m3u"
+                IptvContinent.ASIA -> "https://iptv-org.github.io/iptv/regions/asia.m3u"
+                IptvContinent.AFRICA -> "https://iptv-org.github.io/iptv/regions/afr.m3u"
+                IptvContinent.OCEANIA -> "https://iptv-org.github.io/iptv/regions/oce.m3u"
+                IptvContinent.ALL -> "https://iptv-org.github.io/iptv/index.m3u"
+            }
+        }
+        return when (category) {
+            IptvCategory.TODAS -> "https://iptv-org.github.io/iptv/index.m3u"
+            IptvCategory.LATINOAMERICA -> "https://iptv-org.github.io/iptv/languages/spa.m3u"
+            IptvCategory.GUATEMALA -> "https://iptv-org.github.io/iptv/countries/gt.m3u"
+            IptvCategory.MEXICO -> "https://iptv-org.github.io/iptv/countries/mx.m3u"
+            IptvCategory.DEPORTES -> "https://iptv-org.github.io/iptv/categories/sports.m3u"
+            IptvCategory.PELICULAS -> "https://iptv-org.github.io/iptv/categories/movies.m3u"
+            IptvCategory.SERIES -> "https://iptv-org.github.io/iptv/categories/series.m3u"
+            IptvCategory.INTERNACIONAL -> "https://iptv-org.github.io/iptv/categories/news.m3u"
+        }
     }
 }

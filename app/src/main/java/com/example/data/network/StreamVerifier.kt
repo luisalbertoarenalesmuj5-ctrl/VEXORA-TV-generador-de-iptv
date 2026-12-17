@@ -29,6 +29,13 @@ class StreamVerifier(
                 .build()
         }
 
+        val cleanLower = url.substringBefore('?').lowercase()
+        val isProgressiveVod = cleanLower.endsWith(".mp4") ||
+            cleanLower.endsWith(".m4v") ||
+            cleanLower.endsWith(".webm") ||
+            cleanLower.endsWith(".mkv") ||
+            cleanLower.endsWith(".mov")
+
         val requestBuilder = Request.Builder()
             .url(url)
             .get()
@@ -38,6 +45,10 @@ class StreamVerifier(
                     ?: "VexoraTV/1.0 (Android; Media3 ExoPlayer)"
             )
             .header("Accept", "*/*")
+
+        if (isProgressiveVod) {
+            requestBuilder.header("Range", "bytes=0-65535")
+        }
 
         if (!referrer.isNullOrBlank()) {
             requestBuilder.header("Referer", referrer)
@@ -78,11 +89,12 @@ class StreamVerifier(
                     )
                 }
 
-                // Read up to 96 KB to inspect M3U / HLS manifest or binary media header
+                // Read up to 96 KB (or 64 KB for ranged VOD) to inspect manifest or binary container header
+                val maxRead = if (isProgressiveVod) 64L * 1024L else 96L * 1024L
                 val source = body.source()
-                source.request(96L * 1024L)
+                source.request(maxRead)
                 val buffer = source.buffer.clone()
-                val byteCount = minOf(buffer.size, 96L * 1024L).toInt()
+                val byteCount = minOf(buffer.size, maxRead).toInt()
                 val bytes = buffer.readByteArray(byteCount.toLong())
 
                 if (bytes.isEmpty()) {
@@ -131,7 +143,7 @@ class StreamVerifier(
                     )
                 }
 
-                // Check if raw MPEG-TS or MP4/media stream
+                // Check MP4/WebM/MPEG-TS or video MIME stream
                 val isMediaMime = contentType?.lowercase()?.let {
                     it.contains("mpegurl") ||
                         it.contains("video/") ||
@@ -141,8 +153,23 @@ class StreamVerifier(
                 } ?: false
                 val looksLikeHtml = textPreview.trimStart().startsWith("<", ignoreCase = true)
                 val isTsSync = bytes.isNotEmpty() && bytes[0] == 0x47.toByte()
+                val isMp4Box = bytes.size >= 8 &&
+                    bytes[4] == 'f'.code.toByte() &&
+                    bytes[5] == 't'.code.toByte() &&
+                    bytes[6] == 'y'.code.toByte() &&
+                    bytes[7] == 'p'.code.toByte()
+                val isWebmHeader = bytes.size >= 4 &&
+                    bytes[0] == 0x1A.toByte() &&
+                    bytes[1] == 0x45.toByte() &&
+                    bytes[2] == 0xDF.toByte() &&
+                    bytes[3] == 0xA3.toByte()
 
-                if ((isMediaMime || isTsSync) && !looksLikeHtml) {
+                if ((isMediaMime || isTsSync || isMp4Box || isWebmHeader) && !looksLikeHtml) {
+                    val containerTag = when {
+                        isMp4Box -> "MP4 verificado"
+                        isWebmHeader -> "WebM verificado"
+                        else -> "Flujo binario accesible"
+                    }
                     return@withContext VerificationReport(
                         status = VerificationStatus.ACTIVE,
                         httpStatusCode = code,
@@ -151,7 +178,7 @@ class StreamVerifier(
                         detectedResolutions = emptyList(),
                         bestQuality = null,
                         channelCount = null,
-                        detail = "Flujo binario accesible • HTTP $code • $elapsedMs ms",
+                        detail = "$containerTag • HTTP $code • $elapsedMs ms",
                         checkedAt = System.currentTimeMillis()
                     )
                 }
@@ -167,7 +194,7 @@ class StreamVerifier(
                     detail = if (looksLikeHtml) {
                         "Respuesta HTML no reproducible (HTTP $code)"
                     } else {
-                        "Contenido no M3U/M3U8 válido"
+                        "Contenido no reproducible o formato desconocido"
                     },
                     checkedAt = System.currentTimeMillis()
                 )

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,6 +62,8 @@ import com.example.ui.components.IptvInfoDialog
 import com.example.ui.components.PlaylistPreviewDialog
 import com.example.ui.components.VexoraBrandLogo
 import com.example.ui.components.VexoraSidebar
+import com.example.ui.components.VodDetailDialog
+import com.example.ui.components.WorldCountryPickerDialog
 import com.example.ui.components.sectionIcon
 import com.example.ui.player.Media3PlayerOverlay
 import com.example.ui.screens.FavoritesScreen
@@ -68,6 +71,7 @@ import com.example.ui.screens.GeneratorScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveChannelBrowserScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SmartSearchScreen
 import com.example.ui.theme.VexoraDeepSpace
 import com.example.ui.theme.VexoraNeonViolet
 import com.example.ui.theme.VexoraSidebarBg
@@ -138,8 +142,8 @@ fun VexoraApp(
         context.startActivity(Intent.createChooser(intent, "Compartir lista M3U verificada"))
     }
 
-    BackHandler(enabled = uiState.currentSection != VexoraSection.GENERATOR && uiState.activePlayback == null) {
-        viewModel.selectSection(VexoraSection.GENERATOR)
+    BackHandler(enabled = uiState.currentSection != VexoraSection.SMART_SEARCH && uiState.activePlayback == null) {
+        viewModel.selectSection(VexoraSection.SMART_SEARCH)
     }
 
     val backgroundBrush = Brush.radialGradient(
@@ -191,11 +195,11 @@ fun VexoraApp(
             val drawerState = rememberDrawerState(DrawerValue.Closed)
             val bottomNavSections = remember {
                 listOf(
+                    VexoraSection.SMART_SEARCH,
                     VexoraSection.HOME,
                     VexoraSection.LIVE_TV,
                     VexoraSection.GENERATOR,
-                    VexoraSection.FAVORITES,
-                    VexoraSection.SETTINGS
+                    VexoraSection.FAVORITES
                 )
             }
 
@@ -234,6 +238,18 @@ fun VexoraApp(
                                     )
                                 }
                             },
+                            actions = {
+                                IconButton(
+                                    onClick = { viewModel.selectSection(VexoraSection.SETTINGS) },
+                                    modifier = Modifier.testTag("btn_topbar_settings")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Settings,
+                                        contentDescription = "Abrir configuración",
+                                        tint = if (uiState.currentSection == VexoraSection.SETTINGS) VexoraNeonViolet else VexoraTextPrimary
+                                    )
+                                }
+                            },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = VexoraSidebarBg.copy(alpha = 0.94f)
                             )
@@ -258,6 +274,7 @@ fun VexoraApp(
                                     label = {
                                         Text(
                                             text = when (section) {
+                                                VexoraSection.SMART_SEARCH -> "Buscar"
                                                 VexoraSection.GENERATOR -> "IPTV"
                                                 VexoraSection.FAVORITES -> "Favoritos"
                                                 VexoraSection.SETTINGS -> "Ajustes"
@@ -299,6 +316,18 @@ fun VexoraApp(
                     }
                 }
             }
+        }
+
+        uiState.selectedUniversalItem?.let { universalItem ->
+            VodDetailDialog(
+                item = universalItem,
+                episodeLookup = uiState.episodeLookup,
+                onDismiss = viewModel::closeUniversalDetail,
+                onPlaySource = viewModel::playPlayableSource,
+                onCopyUrl = { url -> copyToClipboard(url) },
+                onRefreshSources = viewModel::openUniversalDetail,
+                onSearchEpisodeSources = viewModel::searchEpisodeSources
+            )
         }
 
         uiState.selectedInfoResult?.let { infoItem ->
@@ -353,6 +382,16 @@ fun VexoraApp(
             )
         }
 
+        if (uiState.showWorldCountryPicker) {
+            WorldCountryPickerDialog(
+                countries = uiState.worldCountries,
+                selectedContinent = uiState.selectedContinent,
+                selectedCountry = uiState.selectedCountry,
+                onSelectCountry = viewModel::selectWorldCountry,
+                onDismiss = viewModel::closeWorldCountryPicker
+            )
+        }
+
         uiState.activePlayback?.let { playback ->
             Media3PlayerOverlay(
                 playbackItem = playback,
@@ -382,6 +421,26 @@ private fun VexoraSectionContent(
     onOpenImportDialog: () -> Unit
 ) {
     when (uiState.currentSection) {
+        VexoraSection.SMART_SEARCH,
+        VexoraSection.MOVIES,
+        VexoraSection.SERIES -> {
+            SmartSearchScreen(
+                uiState = uiState,
+                recentSearches = searchHistory,
+                onQueryChange = viewModel::updateUniversalQuery,
+                onFilterSelected = viewModel::selectUniversalFilter,
+                onContinentSelected = viewModel::selectContinent,
+                onOpenCountryPicker = viewModel::openWorldCountryPicker,
+                onClearSelectedCountry = { viewModel.selectWorldCountry(null) },
+                onSearchSubmit = { forceRefresh -> viewModel.performUniversalSearch(forceRefresh) },
+                onClearSearchHistory = viewModel::clearSearchHistory,
+                onPlayItem = viewModel::playUniversalItem,
+                onOpenDetail = viewModel::openUniversalDetail,
+                onVerifyItem = viewModel::verifyUniversalItem,
+                onCopyUrl = { url -> onCopyText(url, "URL copiada al portapapeles") }
+            )
+        }
+
         VexoraSection.HOME -> {
             val activeStreams = uiState.results.filter {
                 it.verificationStatus == VerificationStatus.ACTIVE
@@ -391,7 +450,7 @@ private fun VexoraSectionContent(
                 importedPlaylists = importedPlaylists,
                 watchHistory = watchHistory,
                 favoritesCount = favorites.size,
-                onNavigateToGenerator = { viewModel.selectSection(VexoraSection.GENERATOR) },
+                onNavigateToGenerator = { viewModel.selectSection(VexoraSection.SMART_SEARCH) },
                 onQuickCategorySearch = { cat ->
                     viewModel.selectSection(VexoraSection.GENERATOR)
                     viewModel.selectCategory(cat)
@@ -404,9 +463,7 @@ private fun VexoraSectionContent(
             )
         }
 
-        VexoraSection.LIVE_TV,
-        VexoraSection.MOVIES,
-        VexoraSection.SERIES -> {
+        VexoraSection.LIVE_TV -> {
             LiveChannelBrowserScreen(
                 sectionTitle = uiState.currentSection.title,
                 listTitle = uiState.liveTvTitle,
@@ -453,6 +510,9 @@ private fun VexoraSectionContent(
                 recentSearches = searchHistory,
                 onQueryChange = viewModel::updateSearchQuery,
                 onCategorySelected = viewModel::selectCategory,
+                onContinentSelected = viewModel::selectContinent,
+                onOpenCountryPicker = viewModel::openWorldCountryPicker,
+                onClearSelectedCountry = { viewModel.selectWorldCountry(null) },
                 onSortOptionSelected = viewModel::selectSortOption,
                 onFormatFilterSelected = viewModel::selectFormatFilter,
                 onSearchSubmit = { forceRefresh -> viewModel.performSearch(forceRefresh) },

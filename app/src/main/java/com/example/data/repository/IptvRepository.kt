@@ -8,14 +8,26 @@ import com.example.data.local.VexoraDao
 import com.example.data.local.VexoraSettings
 import com.example.data.local.WatchHistoryEntity
 import com.example.data.model.IptvCategory
+import com.example.data.model.IptvContinent
 import com.example.data.model.IptvFormat
 import com.example.data.model.IptvSearchResult
 import com.example.data.model.ParsedM3uChannel
+import com.example.data.model.PlayableSourceOption
+import com.example.data.model.SeriesEpisode
+import com.example.data.model.UniversalContentType
+import com.example.data.model.UniversalSearchItem
 import com.example.data.model.VerificationReport
+import com.example.data.model.VerificationStatus
+import com.example.data.model.WorldContinentEntry
+import com.example.data.model.WorldCountryEntry
 import com.example.data.network.IptvPublicApiService
 import com.example.data.network.StreamVerifier
+import com.example.data.network.VodPublicApiService
 import com.example.data.parser.M3uParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -35,6 +47,7 @@ class IptvRepository(
         .build()
 
     private val apiService = IptvPublicApiService(httpClient)
+    private val vodApiService = VodPublicApiService(httpClient)
     private val streamVerifier = StreamVerifier(httpClient)
 
     val importedPlaylists: Flow<List<ImportedPlaylistEntity>> = dao.observeImportedPlaylists()
@@ -43,17 +56,446 @@ class IptvRepository(
     val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
     val settings: Flow<VexoraSettings> = settingsPreferences.settingsFlow
 
+    suspend fun getWorldDirectory(forceRefresh: Boolean = false): Pair<List<WorldContinentEntry>, List<WorldCountryEntry>> {
+        return apiService.getWorldDirectory(forceRefresh)
+    }
+
     suspend fun searchPublicIptv(
         query: String,
         category: IptvCategory,
         favoriteUrls: Set<String>,
+        continent: IptvContinent = IptvContinent.ALL,
+        countryCode: String? = null,
         forceRefresh: Boolean = false
     ): Result<List<IptvSearchResult>> {
         return apiService.searchPublicIptv(
             query = query,
             category = category,
             favoriteUrls = favoriteUrls,
+            continent = continent,
+            countryCode = countryCode,
             forceRefreshIndex = forceRefresh
+        )
+    }
+
+    suspend fun searchUniversalContent(
+        query: String,
+        filter: UniversalContentType,
+        favoriteUrls: Set<String>,
+        continent: IptvContinent = IptvContinent.ALL,
+        countryCode: String? = null,
+        forceRefresh: Boolean = false
+    ): Result<List<UniversalSearchItem>> = withContext(Dispatchers.IO) {
+        try {
+            val cleanQuery = query.trim()
+
+            coroutineScope {
+                val moviesDeferred = if (filter == UniversalContentType.ALL || filter == UniversalContentType.MOVIES) {
+                    async {
+                        runCatching {
+                            vodApiService.searchArchiveOrg(
+                                query = cleanQuery,
+                                contentType = UniversalContentType.MOVIES,
+                                limit = if (filter == UniversalContentType.MOVIES) 18 else 8
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+
+                val nasaDeferred = if ((filter == UniversalContentType.ALL || filter == UniversalContentType.MOVIES) && cleanQuery.isNotBlank()) {
+                    async {
+                        runCatching { vodApiService.searchNasaVideos(cleanQuery, limit = 4) }
+                            .getOrDefault(emptyList())
+                    }
+                } else null
+
+                val tvMazeDeferred = if (filter == UniversalContentType.ALL || filter == UniversalContentType.SERIES) {
+                    async {
+                        val tvQuery = cleanQuery.ifBlank { "cosmos" }
+                        runCatching {
+                            vodApiService.searchTvMazeSeries(
+                                query = tvQuery,
+                                limit = if (filter == UniversalContentType.SERIES) 14 else 6
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+
+                val archiveSeriesDeferred = if (filter == UniversalContentType.SERIES) {
+                    async {
+                        runCatching {
+                            vodApiService.searchArchiveOrg(
+                                query = cleanQuery,
+                                contentType = UniversalContentType.SERIES,
+                                limit = 8
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+
+                val archiveSportsDeferred = if (filter == UniversalContentType.SPORTS && cleanQuery.isNotBlank()) {
+                    async {
+                        runCatching {
+                            vodApiService.searchArchiveOrg(
+                                query = cleanQuery,
+                                contentType = UniversalContentType.SPORTS,
+                                limit = 6
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                } else null
+
+                val iptvCategory = when (filter) {
+                    UniversalContentType.MOVIES -> IptvCategory.PELICULAS
+                    UniversalContentType.SERIES -> IptvCategory.SERIES
+                    UniversalContentType.SPORTS -> IptvCategory.DEPORTES
+                    else -> IptvCategory.TODAS
+                }
+
+                val iptvDeferred = async {
+                    apiService.searchPublicIptv(
+                        query = cleanQuery,
+                        category = iptvCategory,
+                        favoriteUrls = favoriteUrls,
+                        continent = continent,
+                        countryCode = countryCode,
+                        forceRefreshIndex = forceRefresh
+                    ).getOrDefault(emptyList())
+                }
+
+                val movieHits = moviesDeferred?.await().orEmpty()
+                val nasaHits = nasaDeferred?.await().orEmpty()
+                val seriesHits = tvMazeDeferred?.await().orEmpty() + archiveSeriesDeferred?.await().orEmpty()
+                val sportsVodHits = archiveSportsDeferred?.await().orEmpty()
+                val iptvHits = iptvDeferred.await()
+                    .filter { iptv ->
+                        when (filter) {
+                            UniversalContentType.PLAYLISTS -> iptv.isPlaylist
+                            UniversalContentType.LIVE_TV -> !iptv.isPlaylist
+                            else -> true
+                        }
+                    }
+                    .map { it.toUniversalItem(filter) }
+
+                val combined = when (filter) {
+                    UniversalContentType.MOVIES -> movieHits + nasaHits + iptvHits
+                    UniversalContentType.SERIES -> seriesHits + iptvHits
+                    UniversalContentType.SPORTS -> iptvHits + sportsVodHits
+                    UniversalContentType.LIVE_TV,
+                    UniversalContentType.PLAYLISTS -> iptvHits
+                    UniversalContentType.ALL -> interleaveResults(
+                        movieHits + nasaHits,
+                        seriesHits,
+                        iptvHits
+                    )
+                }
+
+                val distinct = combined
+                    .distinctBy { it.id }
+                    .map { item ->
+                        item.copy(
+                            isFavorite = item.primaryStreamUrl != null && favoriteUrls.contains(item.primaryStreamUrl)
+                        )
+                    }
+
+                Result.success(distinct)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resolveUniversalItemDetails(
+        item: UniversalSearchItem,
+        timeoutSeconds: Long = 7L
+    ): UniversalSearchItem = withContext(Dispatchers.IO) {
+        val extId = item.externalDetailId.orEmpty()
+        when {
+            extId.startsWith("archive:") -> {
+                val archiveId = extId.removePrefix("archive:")
+                val sources = runCatching { vodApiService.resolveArchiveOrgSources(archiveId) }
+                    .getOrDefault(emptyList())
+                val verifiedSources = verifyTopSources(sources, maxToVerify = 2, timeoutSeconds = timeoutSeconds)
+                val best = verifiedSources.firstOrNull { it.verificationStatus == VerificationStatus.ACTIVE }
+                    ?: verifiedSources.firstOrNull()
+                item.copy(
+                    primaryStreamUrl = best?.url,
+                    format = best?.format ?: item.format,
+                    quality = best?.quality ?: item.quality,
+                    verificationStatus = best?.verificationStatus ?: VerificationStatus.INACTIVE,
+                    latencyMs = best?.latencyMs,
+                    verificationDetail = best?.verificationDetail
+                        ?: if (verifiedSources.isEmpty()) "No se encontraron archivos MP4/HLS reproducibles" else "Verificado",
+                    playableSources = verifiedSources,
+                    isLoadingDetails = false
+                )
+            }
+            extId.startsWith("nasa:") -> {
+                val collectionUrl = extId.removePrefix("nasa:")
+                val sources = runCatching { vodApiService.resolveNasaAssetSources(collectionUrl) }
+                    .getOrDefault(emptyList())
+                val verifiedSources = verifyTopSources(sources, maxToVerify = 2, timeoutSeconds = timeoutSeconds)
+                val best = verifiedSources.firstOrNull { it.verificationStatus == VerificationStatus.ACTIVE }
+                    ?: verifiedSources.firstOrNull()
+                item.copy(
+                    primaryStreamUrl = best?.url,
+                    format = best?.format ?: item.format,
+                    quality = best?.quality ?: item.quality,
+                    verificationStatus = best?.verificationStatus ?: VerificationStatus.INACTIVE,
+                    latencyMs = best?.latencyMs,
+                    verificationDetail = best?.verificationDetail ?: "Sin archivo de video accesible",
+                    playableSources = verifiedSources,
+                    isLoadingDetails = false
+                )
+            }
+            extId.startsWith("tvmaze:") -> {
+                val showId = extId.removePrefix("tvmaze:")
+                coroutineScope {
+                    val seasonsDef = async {
+                        runCatching { vodApiService.fetchTvMazeSeasonsAndEpisodes(showId) }
+                            .getOrDefault(emptyList())
+                    }
+                    val archiveDef = async {
+                        runCatching {
+                            vodApiService.searchArchiveOrg(item.title, UniversalContentType.SERIES, limit = 3)
+                        }.getOrDefault(emptyList())
+                    }
+                    val iptvDef = async {
+                        apiService.searchPublicIptv(item.title, IptvCategory.SERIES, emptySet())
+                            .getOrDefault(emptyList())
+                            .filter { !it.isPlaylist }
+                            .take(4)
+                    }
+
+                    val seasons = seasonsDef.await()
+                    val archiveMatches = archiveDef.await()
+                    val archiveSources = archiveMatches.take(2).map { match ->
+                        async {
+                            val id = match.externalDetailId?.removePrefix("archive:").orEmpty()
+                            if (id.isBlank()) emptyList()
+                            else runCatching { vodApiService.resolveArchiveOrgSources(id) }.getOrDefault(emptyList())
+                        }
+                    }.awaitAll().flatten()
+
+                    val iptvSources = iptvDef.await().map { ch ->
+                        PlayableSourceOption(
+                            id = ch.id,
+                            label = "${ch.name} (${ch.format.badge})",
+                            url = ch.url,
+                            format = ch.format,
+                            sourceProvider = ch.sourceName,
+                            quality = ch.quality,
+                            userAgent = ch.userAgent,
+                            referrer = ch.referrer,
+                            isLiveStream = true,
+                            isPlaylist = false
+                        )
+                    }
+
+                    val combinedSources = (archiveSources + iptvSources).distinctBy { it.url }.take(8)
+                    val verifiedSources = verifyTopSources(combinedSources, maxToVerify = 4, timeoutSeconds = timeoutSeconds)
+                    val bestActive = verifiedSources.firstOrNull { it.verificationStatus == VerificationStatus.ACTIVE }
+
+                    item.copy(
+                        seasons = seasons,
+                        playableSources = verifiedSources,
+                        primaryStreamUrl = bestActive?.url ?: verifiedSources.firstOrNull()?.url,
+                        format = bestActive?.format ?: verifiedSources.firstOrNull()?.format ?: item.format,
+                        verificationStatus = when {
+                            bestActive != null -> VerificationStatus.ACTIVE
+                            verifiedSources.isNotEmpty() -> VerificationStatus.INACTIVE
+                            else -> VerificationStatus.PENDING
+                        },
+                        latencyMs = bestActive?.latencyMs,
+                        verificationDetail = when {
+                            bestActive != null -> "${seasons.size} temporadas • Fuente pública activa (${bestActive.latencyMs}ms)"
+                            seasons.isNotEmpty() -> "${seasons.size} temporadas encontradas • Busca fuente por episodio o canal"
+                            else -> "Sin transmisión pública abierta disponible"
+                        },
+                        isLoadingDetails = false
+                    )
+                }
+            }
+            item.primaryStreamUrl != null -> {
+                val report = verifyStream(item.primaryStreamUrl, timeoutSeconds = timeoutSeconds)
+                val updatedSources = if (item.playableSources.isEmpty()) {
+                    listOf(
+                        PlayableSourceOption(
+                            id = item.id,
+                            label = "${item.title} (${item.format.badge})",
+                            url = item.primaryStreamUrl,
+                            format = item.format,
+                            sourceProvider = item.sourceName,
+                            quality = report.bestQuality ?: item.quality,
+                            isLiveStream = item.contentType == UniversalContentType.LIVE_TV || item.contentType == UniversalContentType.SPORTS,
+                            isPlaylist = item.format == IptvFormat.M3U,
+                            verificationStatus = report.status,
+                            latencyMs = report.latencyMs,
+                            httpStatusCode = report.httpStatusCode,
+                            verificationDetail = report.detail
+                        )
+                    )
+                } else {
+                    item.playableSources.mapIndexed { idx, src ->
+                        if (idx == 0) src.copy(
+                            verificationStatus = report.status,
+                            latencyMs = report.latencyMs,
+                            httpStatusCode = report.httpStatusCode,
+                            quality = report.bestQuality ?: src.quality,
+                            verificationDetail = report.detail
+                        ) else src
+                    }
+                }
+                item.copy(
+                    verificationStatus = report.status,
+                    latencyMs = report.latencyMs,
+                    quality = report.bestQuality ?: item.quality,
+                    verificationDetail = report.detail,
+                    playableSources = updatedSources,
+                    isLoadingDetails = false
+                )
+            }
+            else -> item.copy(isLoadingDetails = false)
+        }
+    }
+
+    suspend fun searchAuthorizedEpisodeSources(
+        seriesTitle: String,
+        episode: SeriesEpisode,
+        timeoutSeconds: Long = 7L
+    ): List<PlayableSourceOption> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            val specificQuery = "$seriesTitle ${episode.title}"
+            val archiveSpecificDef = async {
+                runCatching { vodApiService.searchArchiveOrg(specificQuery, UniversalContentType.SERIES, limit = 3) }
+                    .getOrDefault(emptyList())
+            }
+            val archiveBroadDef = async {
+                runCatching { vodApiService.searchArchiveOrg(seriesTitle, UniversalContentType.SERIES, limit = 3) }
+                    .getOrDefault(emptyList())
+            }
+            val iptvSeriesDef = async {
+                apiService.searchPublicIptv(seriesTitle, IptvCategory.SERIES, emptySet())
+                    .getOrDefault(emptyList())
+                    .filter { !it.isPlaylist }
+                    .take(3)
+            }
+
+            val archiveItems = (archiveSpecificDef.await() + archiveBroadDef.await()).distinctBy { it.id }.take(3)
+            val resolvedArchiveSources = archiveItems.map { arch ->
+                async {
+                    val aid = arch.externalDetailId?.removePrefix("archive:").orEmpty()
+                    if (aid.isBlank()) emptyList()
+                    else runCatching { vodApiService.resolveArchiveOrgSources(aid) }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+
+            val iptvSources = iptvSeriesDef.await().map { ch ->
+                PlayableSourceOption(
+                    id = ch.id,
+                    label = "${ch.name} (Canal en vivo)",
+                    url = ch.url,
+                    format = ch.format,
+                    sourceProvider = ch.sourceName,
+                    quality = ch.quality,
+                    userAgent = ch.userAgent,
+                    referrer = ch.referrer,
+                    isLiveStream = true
+                )
+            }
+
+            val combined = (resolvedArchiveSources + iptvSources).distinctBy { it.url }.take(6)
+            verifyTopSources(combined, maxToVerify = 4, timeoutSeconds = timeoutSeconds)
+        }
+    }
+
+    private suspend fun verifyTopSources(
+        sources: List<PlayableSourceOption>,
+        maxToVerify: Int,
+        timeoutSeconds: Long
+    ): List<PlayableSourceOption> = coroutineScope {
+        val toVerify = sources.take(maxToVerify)
+        val rest = sources.drop(maxToVerify)
+        val verified = toVerify.map { src ->
+            async {
+                val report = verifyStream(
+                    url = src.url,
+                    userAgent = src.userAgent,
+                    referrer = src.referrer,
+                    timeoutSeconds = timeoutSeconds
+                )
+                src.copy(
+                    verificationStatus = report.status,
+                    latencyMs = report.latencyMs,
+                    httpStatusCode = report.httpStatusCode,
+                    quality = report.bestQuality ?: src.quality,
+                    verificationDetail = report.detail
+                )
+            }
+        }.awaitAll()
+        verified + rest
+    }
+
+    private fun interleaveResults(
+        movies: List<UniversalSearchItem>,
+        series: List<UniversalSearchItem>,
+        iptv: List<UniversalSearchItem>
+    ): List<UniversalSearchItem> {
+        val result = mutableListOf<UniversalSearchItem>()
+        val maxLen = maxOf(movies.size, series.size, iptv.size)
+        for (i in 0 until maxLen) {
+            if (i < movies.size) result.add(movies[i])
+            if (i < series.size) result.add(series[i])
+            if (i < iptv.size) result.add(iptv[i])
+        }
+        return result
+    }
+
+    private fun IptvSearchResult.toUniversalItem(currentFilter: UniversalContentType): UniversalSearchItem {
+        val lowerCats = categories.map { it.lowercase() }
+        val resolvedType = when {
+            isPlaylist -> UniversalContentType.PLAYLISTS
+            lowerCats.any { it.contains("sport") || it.contains("deport") } -> UniversalContentType.SPORTS
+            lowerCats.any { it.contains("movie") || it.contains("cine") || it.contains("pelicul") } -> UniversalContentType.MOVIES
+            lowerCats.any { it.contains("series") || it.contains("drama") } -> UniversalContentType.SERIES
+            currentFilter == UniversalContentType.SPORTS -> UniversalContentType.SPORTS
+            else -> UniversalContentType.LIVE_TV
+        }
+        val catSummary = categories.joinToString(", ").ifBlank { "TV Pública" }
+        val sourceOption = PlayableSourceOption(
+            id = id,
+            label = if (isPlaylist) "Lista ${format.badge}" else "Stream directo ${format.badge}",
+            url = url,
+            format = format,
+            sourceProvider = sourceName,
+            quality = quality,
+            userAgent = userAgent,
+            referrer = referrer,
+            isLiveStream = !isPlaylist,
+            isPlaylist = isPlaylist,
+            verificationStatus = verificationStatus,
+            latencyMs = latencyMs,
+            httpStatusCode = httpStatusCode,
+            verificationDetail = verificationDetail
+        )
+        return UniversalSearchItem(
+            id = id,
+            title = name,
+            subtitle = "$countryName • ${format.badge}" + (quality?.let { " • $it" } ?: ""),
+            description = "$sourceName • Categoría: $catSummary • País: $countryName",
+            posterUrl = logoUrl,
+            countryName = countryName,
+            contentType = resolvedType,
+            sourceName = sourceName,
+            genres = categories.take(3),
+            primaryStreamUrl = url,
+            format = format,
+            verificationStatus = verificationStatus,
+            latencyMs = latencyMs,
+            quality = quality,
+            verificationDetail = verificationDetail,
+            playableSources = listOf(sourceOption),
+            isFavorite = isFavorite
         )
     }
 
@@ -167,6 +609,28 @@ class IptvRepository(
                     userAgent = item.userAgent,
                     referrer = item.referrer,
                     isPlaylist = item.isPlaylist
+                )
+            )
+        }
+    }
+
+    suspend fun toggleFavoriteUniversal(item: UniversalSearchItem) {
+        val streamUrl = item.primaryStreamUrl ?: return
+        if (item.isFavorite) {
+            dao.deleteFavoriteByUrl(streamUrl)
+        } else {
+            dao.insertFavorite(
+                FavoriteChannelEntity(
+                    url = streamUrl,
+                    name = item.title,
+                    formatBadge = item.format.badge,
+                    countryName = item.countryName,
+                    categoryLabel = item.contentType.label,
+                    quality = item.quality,
+                    logoUrl = item.posterUrl,
+                    userAgent = item.playableSources.firstOrNull()?.userAgent,
+                    referrer = item.playableSources.firstOrNull()?.referrer,
+                    isPlaylist = item.format == IptvFormat.M3U
                 )
             )
         }

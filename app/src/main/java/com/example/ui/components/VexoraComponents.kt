@@ -475,12 +475,13 @@ private fun SidebarNavItem(
 }
 
 fun sectionIcon(section: VexoraSection, selected: Boolean): ImageVector = when (section) {
+    VexoraSection.SMART_SEARCH -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
     VexoraSection.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
     VexoraSection.LIVE_TV -> if (selected) Icons.Filled.LiveTv else Icons.Outlined.LiveTv
     VexoraSection.MOVIES -> if (selected) Icons.Filled.Movie else Icons.Outlined.Movie
     VexoraSection.SERIES -> if (selected) Icons.Filled.VideoLibrary else Icons.Outlined.VideoLibrary
     VexoraSection.FAVORITES -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
-    VexoraSection.GENERATOR -> if (selected) Icons.Filled.Search else Icons.Outlined.Search
+    VexoraSection.GENERATOR -> if (selected) Icons.Filled.PlaylistPlay else Icons.Filled.PlaylistPlay
     VexoraSection.SETTINGS -> if (selected) Icons.Filled.Settings else Icons.Outlined.Settings
 }
 
@@ -494,6 +495,8 @@ fun FormatBadgeBox(
         IptvFormat.M3U -> VexoraVioletDeep
         IptvFormat.M3U8 -> VexoraBlueDeep
         IptvFormat.MPD -> Color(0xFF0E7490)
+        IptvFormat.MP4 -> Color(0xFF7C3AED)
+        IptvFormat.WEBM -> Color(0xFF2563EB)
         IptvFormat.STREAM -> Color(0xFF4F46E5)
     }
 

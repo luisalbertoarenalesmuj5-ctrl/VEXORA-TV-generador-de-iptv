@@ -359,15 +359,17 @@ fun Media3PlayerOverlay(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.FiberManualRecord,
-                                contentDescription = null,
-                                tint = if (playbackError == null) VexoraStatusActive else VexoraStatusInactive,
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .alpha(if (playbackError == null) livePulseAlpha else 1f)
-                            )
-                            Spacer(Modifier.width(6.dp))
+                            if (playbackItem.isLiveStream) {
+                                Icon(
+                                    imageVector = Icons.Filled.FiberManualRecord,
+                                    contentDescription = null,
+                                    tint = if (playbackError == null) VexoraStatusActive else VexoraStatusInactive,
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .alpha(if (playbackError == null) livePulseAlpha else 1f)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
                             Text(
                                 text = playbackItem.title,
                                 style = MaterialTheme.typography.titleMedium,
