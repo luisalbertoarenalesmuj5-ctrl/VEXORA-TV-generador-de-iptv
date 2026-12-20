@@ -457,6 +457,10 @@ fun GeneratorScreen(
                     listOf(
                         "Todos Deportes" to "",
                         "ESPN" to "ESPN",
+                        "DAZN" to "DAZN",
+                        "Red Bull TV" to "Red Bull",
+                        "FIFA" to "FIFA",
+                        "Teledeporte" to "Teledeporte",
                         "Fútbol" to "futbol",
                         "Fox Sports" to "fox",
                         "beIN / Eurosport" to "bein",

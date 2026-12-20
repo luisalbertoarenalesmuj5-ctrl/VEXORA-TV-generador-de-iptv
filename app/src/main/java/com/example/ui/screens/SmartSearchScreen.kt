@@ -133,7 +133,7 @@ fun SmartSearchScreen(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val quickTopics = remember {
-        listOf("ESPN", "Deportes", "Fútbol", "Guatemala", "México", "Europa", "Asia", "Cosmos")
+        listOf("ESPN", "DAZN", "Deportes", "Red Bull", "FIFA", "Fútbol", "Europa", "Asia")
     }
 
     LazyColumn(
@@ -421,6 +421,10 @@ fun SmartSearchScreen(
                     listOf(
                         "Todos Deportes" to "",
                         "ESPN" to "ESPN",
+                        "DAZN" to "DAZN",
+                        "Red Bull TV" to "Red Bull",
+                        "FIFA" to "FIFA",
+                        "Teledeporte" to "Teledeporte",
                         "Fútbol" to "futbol",
                         "Motor / F1" to "f1",
                         "NBA / Basket" to "nba",

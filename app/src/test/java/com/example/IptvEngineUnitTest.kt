@@ -300,38 +300,35 @@ class IptvEngineUnitTest {
 
     @Test
     fun globalSportsDirectory_detectsNetworksAndMapsContinentEndpoints() {
+        assertEquals("dazn", PublicIptvDirectory.resolveSportsQueryAlias("danrs"))
+        assertEquals("dazn", PublicIptvDirectory.resolveSportsQueryAlias("dazns"))
+
         assertTrue(PublicIptvDirectory.isSportsQuery("espn"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("dazn"))
+        assertTrue(PublicIptvDirectory.isSportsQuery("danrs"))
         assertTrue(PublicIptvDirectory.isSportsQuery("deportes"))
         assertTrue(PublicIptvDirectory.isSportsQuery("futbol"))
         assertTrue(PublicIptvDirectory.isSportsQuery("bein sports"))
         assertTrue(PublicIptvDirectory.isSportsQuery("nba"))
         assertTrue(PublicIptvDirectory.isSportsQuery("f1"))
         assertFalse(PublicIptvDirectory.isSportsQuery("noticias"))
+        assertFalse(PublicIptvDirectory.isSportsQuery("canal 27"))
         assertFalse(PublicIptvDirectory.isSportsQuery(""))
 
-        assertEquals(
-            "https://iptv-org.github.io/iptv/categories/sports.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.ALL)
-        )
-        assertEquals(
-            "https://iptv-org.github.io/iptv/regions/amer.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.AMERICAS)
-        )
-        assertEquals(
-            "https://iptv-org.github.io/iptv/regions/eur.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.EUROPE)
-        )
-        assertEquals(
-            "https://iptv-org.github.io/iptv/regions/asia.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.ASIA)
-        )
-        assertEquals(
-            "https://iptv-org.github.io/iptv/regions/afr.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.AFRICA)
-        )
-        assertEquals(
-            "https://iptv-org.github.io/iptv/regions/oce.m3u",
-            PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, IptvContinent.OCEANIA)
-        )
+        // Strict sports-only filter must reject generic channels like Canal 27
+        assertFalse(PublicIptvDirectory.isStrictSportsChannel("Canal 27", listOf("General")))
+        assertFalse(PublicIptvDirectory.isStrictSportsChannel("Canal 27", listOf("Religious", "News")))
+        assertTrue(PublicIptvDirectory.isStrictSportsChannel("ESPN Deportes", listOf("Sports")))
+        assertTrue(PublicIptvDirectory.isStrictSportsChannel("DAZN 1", emptyList()))
+        assertTrue(PublicIptvDirectory.isStrictSportsChannel("Red Bull TV", listOf("General")))
+        assertTrue(PublicIptvDirectory.isStrictSportsChannel("Teledeporte", listOf("Public")))
+
+        // DEPORTES must always route to the dedicated sports-only playlist for every continent
+        for (continent in IptvContinent.entries) {
+            assertEquals(
+                "https://iptv-org.github.io/iptv/categories/sports.m3u",
+                PublicIptvDirectory.m3uEndpointForCategory(IptvCategory.DEPORTES, continent)
+            )
+        }
     }
 }

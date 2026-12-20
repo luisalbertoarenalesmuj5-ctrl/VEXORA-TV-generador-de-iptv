@@ -128,8 +128,10 @@ object PublicIptvDirectory {
             countryCode = "GLOBAL",
             countryName = "Global (Todos los Continentes)",
             categories = listOf(
-                "sports", "deportes", "global", "mundo", "futbol", "football", "soccer",
-                "espn", "fox", "bein", "eurosport", "nba", "nfl", "f1", "boxeo", "ufc"
+                "sports", "deportes", "solo deporte", "global", "mundo", "futbol", "football", "soccer",
+                "espn", "dazn", "danrs", "fox", "bein", "eurosport", "sky sports", "tnt sports",
+                "claro sports", "tigo sports", "dsports", "red bull", "fifa", "teledeporte",
+                "rai sport", "trt spor", "nba", "nfl", "f1", "boxeo", "ufc"
             ),
             appCategories = setOf(IptvCategory.TODAS, IptvCategory.DEPORTES, IptvCategory.INTERNACIONAL),
             continent = IptvContinent.ALL,
@@ -309,23 +311,70 @@ object PublicIptvDirectory {
     }
 
     val sportsSearchKeywords = setOf(
-        "deporte", "deportes", "sport", "sports", "espn", "fox sports", "tudn", "tyc",
-        "bein", "dazn", "eurosport", "sky sports", "tnt sports", "claro sports", "directv",
-        "futbol", "football", "soccer", "nba", "nfl", "mlb", "nhl", "ufc", "mma",
-        "f1", "formula", "motor", "racing", "moto", "tenis", "tennis", "golf",
-        "box", "boxeo", "boxing", "wrestling", "lucha", "fifa", "olympic", "olimpic",
-        "red bull", "gol", "marca", "teledeporte", "win sports", "esport", "esports"
+        "deporte", "deportes", "sport", "sports", "espn", "dazn", "danrs", "dazns",
+        "fox sports", "tudn", "tyc", "bein", "eurosport", "sky sports", "tnt sports",
+        "claro sports", "tigo sports", "directv sports", "dsports", "directv", "win sports",
+        "vix deportes", "sportv", "band sports", "teledeporte", "rai sport", "bbc sport",
+        "trt spor", "red bull", "redbull", "fifa", "nba", "nfl", "mlb", "nhl",
+        "ufc", "mma", "wwe", "aew", "f1", "formula", "motor", "motorsport", "racing",
+        "rally", "moto", "futbol", "football", "soccer", "tenis", "tennis", "golf",
+        "box", "boxeo", "boxing", "wrestling", "lucha", "cricket", "rugby", "ciclismo",
+        "cycling", "olympic", "olimpic", "gol", "goltv", "marca", "supersport",
+        "star sports", "sony sports", "cbs sports", "nbc sports", "esport", "esports"
     )
 
-    fun isSportsQuery(normalizedQuery: String): Boolean {
-        if (normalizedQuery.isBlank()) return false
-        return sportsSearchKeywords.any { kw ->
-            normalizedQuery == kw || normalizedQuery.contains(kw)
+    private val strictSportsNameTokens = listOf(
+        "sport", "deport", "espn", "dazn", "danrs", "fox sport", "tudn", "tyc",
+        "bein", "eurosport", "sky sport", "tnt sport", "claro sport", "tigo sport",
+        "dsports", "directv sport", "win sport", "teledeporte", "rai sport", "bbc sport",
+        "trt spor", "red bull tv", "redbull", "fifa", "nba", "nfl", "mlb", "nhl",
+        "ufc", "mma", "wwe", "aew", "f1 ", "formula 1", "motorsport", "motorvision",
+        "golf channel", "tennis", "boxing", "boxeo", "fight", "combat", "rugby",
+        "cricket", "soccer", "futbol", "football", "gol tv", "goltv", "mutv",
+        "lfctv", "real madrid tv", "barca", "racing", "rally", "olympic", "olimpic",
+        "esport", "atlet", "athlet", "cycling", "ciclismo", "velo", "billiard",
+        "snooker", "poker", "outdoor", "hunting", "fishing", "surf", "ski",
+        "arena sport", "super sport", "supersport", "star sport", "sony sport",
+        "cbs sport", "nbc sport", "abc sport", "band sport", "kbs n sports", "sbs sports"
+    )
+
+    private val strictSportsCategoryTokens = listOf(
+        "sport", "deport", "athlet", "soccer", "futbol", "football", "racing",
+        "motor", "fight", "box", "mma", "ufc", "tennis", "golf", "cricket",
+        "rugby", "olymp", "esport", "outdoor"
+    )
+
+    fun resolveSportsQueryAlias(normalizedQuery: String): String {
+        val q = normalizedQuery.trim()
+        return when {
+            q == "danrs" || q == "dazns" || q == "dazn sports" || q == "danr" -> "dazn"
+            else -> q
         }
     }
 
+    fun isSportsQuery(normalizedQuery: String): Boolean {
+        val q = normalizedQuery.trim()
+        if (q.isBlank()) return false
+        val resolved = resolveSportsQueryAlias(q)
+        return sportsSearchKeywords.any { kw ->
+            resolved == kw || resolved.contains(kw) || q == kw || q.contains(kw)
+        }
+    }
+
+    fun isStrictSportsChannel(name: String, groupsOrCategories: Collection<String>): Boolean {
+        val lowerCats = groupsOrCategories.map { it.lowercase() }
+        if (lowerCats.any { cat -> strictSportsCategoryTokens.any { token -> cat.contains(token) } }) {
+            return true
+        }
+        val lowerName = name.lowercase()
+        return strictSportsNameTokens.any { token -> lowerName.contains(token) }
+    }
+
     fun m3uEndpointForCategory(category: IptvCategory, continent: IptvContinent = IptvContinent.ALL): String {
-        if (continent != IptvContinent.ALL && (category == IptvCategory.TODAS || category == IptvCategory.DEPORTES)) {
+        if (category == IptvCategory.DEPORTES) {
+            return "https://iptv-org.github.io/iptv/categories/sports.m3u"
+        }
+        if (continent != IptvContinent.ALL && category == IptvCategory.TODAS) {
             return when (continent) {
                 IptvContinent.AMERICAS -> "https://iptv-org.github.io/iptv/regions/amer.m3u"
                 IptvContinent.EUROPE -> "https://iptv-org.github.io/iptv/regions/eur.m3u"
